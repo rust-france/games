@@ -4,8 +4,7 @@
 
 Rust can print `Server startup complete` even when your plugins are missing. Rust-France checks the game update, verifies the Oxide installation and confirms that Oxide actually loads. Open the startup report in Pterodactyl to see which step took the most time, whether a retry worked and which plugin may need attention.
 
-> [!IMPORTANT]
-> **1.0.1 is a source release.** It adds SteamCMD progress updates and clearer startup reports. The shared Docker tag below still serves **1.0.0**, tested on a Pterodactyl development server. To try the changes now, [build 1.0.1 locally](BUILD.md).
+> **[1.0.1](https://github.com/rust-france/games/releases/tag/1.0.1)** is available on [GHCR](https://github.com/rust-france/games/pkgs/container/games) under `:rust`. The console shows SteamCMD progress every 15 seconds. The startup report separates update time from Rust loading time.
 
 ## Use the image in Pterodactyl
 
