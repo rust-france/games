@@ -22,6 +22,9 @@ RUN printf '%s\n' \
     '59d38d76b68c89e22a8b9aebd555d96ffa21dbdfe184edf4987348444f13dfd9  /wrapper/wrapper.js' | sha256sum -c -
 COPY --chmod=0555 entrypoint.sh /entrypoint.sh
 # BuildKit also applies chmod to a new destination directory. It must be traversable.
+USER root
+RUN install -d -m 0555 /opt/rust-france
+USER container
 COPY --chmod=0555 controller.js recovery.js steam.js oxide.js oxide-auto.js oxide-archive.js oxide-layout.json early.js runtime.js supervisor.js panel.js startup-history.js startup-report.js startup-store.js /opt/rust-france/
 COPY --chmod=0444 policy.json /opt/rust-france/policy.json
 # A raw build never claims the specific Debian + npm recipe of a candidate.
@@ -82,3 +85,4 @@ RUN --mount=type=bind,source=LICENSE.md,target=/tmp/notice-project,ro \
 USER container
 LABEL org.opencontainers.image.source="https://github.com/rust-france/games"
 LABEL org.opencontainers.image.description="Serveur Rust pour Pterodactyl avec mise à jour SteamCMD, contrôle du chargement d’Oxide et rapports de démarrage."
+COPY --chmod=0644 NOTICE.npm.txt /usr/share/doc/rust-france/NOTICE.npm.txt

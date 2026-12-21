@@ -53,3 +53,7 @@ Une reconstruction peut différer par ses dates et ses journaux de paquets. Seul
 La recette inclut les [mentions de licence](THIRD_PARTY.md) dans une couche supplémentaire. Les scripts exécutés sont ceux de RC06. L’image reconstruite a sa propre empreinte et doit être qualifiée séparément. Ne pas la publier automatiquement.
 
 Les métadonnées OCI indiquent le dépôt source et une description de l’image. Elles ne déclenchent aucun envoi. Lors d’une éventuelle diffusion sur GHCR, contrôler séparément les droits hérités du dépôt et la visibilité du paquet. Voir la [documentation du registre GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+
+## Reproduire la recette de livraison privée RC06
+
+Les deux ajustements utilisés lors de la livraison figurent ici directement dans le Dockerfile. Le dossier du contrôleur est créé en mode 0555 avant la copie des scripts. Le fichier [NOTICE.npm.txt](NOTICE.npm.txt) accompagne les quatre documents de licence. Cette recette ne déclenche aucun transfert. L’image déjà déposée reste identifiée par son manifeste `sha256:0ac3eac4c4f4ebd3d8c36c1e81ee3b2498436115826453484d1de821f08d4409`.
