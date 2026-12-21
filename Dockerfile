@@ -4,7 +4,8 @@ RUN --mount=type=bind,source=debs,target=/checked-debs,ro \
     --mount=type=bind,source=debian12.sha256,target=/packages.sha256,ro \
     set -eu; cd /checked-debs; \
     count=$(wc -l < /packages.sha256); \
-    test "$count" = 32 || test "$count" = 34 || test "$count" = 36; \
+    test "$count" = 36; \
+    echo 'f19a4eaa88d3b994779f96dde68071297227f2d8271e03134354b2a357b70aa9  /packages.sha256' | sha256sum --strict -c -; \
     test "$(find . -mindepth 1 -printf x | wc -c)" = "$count"; \
     test "$(find . -maxdepth 1 -type f -name '*.deb' -printf x | wc -c)" = "$count"; \
     sha256sum --strict --quiet -c /packages.sha256; \
@@ -79,3 +80,5 @@ RUN --mount=type=bind,source=LICENSE.md,target=/tmp/notice-project,ro \
     install -m 0644 /tmp/notice-node "$dest/LICENSE.docker-node.txt"; \
     install -m 0644 /tmp/notice-third-party "$dest/THIRD_PARTY.md"
 USER container
+LABEL org.opencontainers.image.source="https://github.com/rust-france/games"
+LABEL org.opencontainers.image.description="Serveur Rust pour Pterodactyl avec mise à jour SteamCMD, contrôle du chargement d’Oxide et rapports de démarrage."

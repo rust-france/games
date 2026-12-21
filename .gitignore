@@ -26,5 +26,7 @@
 !/startup-history.js
 !/startup-report.js
 !/startup-store.js
+!/startup.test.cjs
 !/steam.js
 !/supervisor.js
+!/verify.cjs

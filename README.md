@@ -64,6 +64,7 @@ Rust est passé de `27466794` à `27502668` et Oxide de `2.0.8115` à `2.0.8159`
 | Essai en laboratoire | Plugins / fichiers `.cs` | Interprétation |
 | --- | --- | --- |
 | Mise à jour en ligne | **2/2** | Oxide chargé. Les deux plugins ont aussi été confirmés par WebRCON pendant l’essai. |
+| Essai hors réseau avec compilateur déjà installé | **2/2** | Le téléchargement du compilateur a échoué. La copie locale a démarré et les deux plugins ont été confirmés par WebRCON. |
 | Panne provoquée du compilateur, téléchargements simulés | **0/2** | Oxide chargé, compilation impossible. Le rapport signale le défaut du compilateur. |
 | Serveur sans plugin, en ligne | **0/0** | Démarrage normal. Aucun plugin obligatoire. |
 
@@ -108,3 +109,5 @@ Avant toute bascule, arrêtez proprement le serveur, sauvegardez le volume et no
 ## Origine et licences
 
 L’image est basée sur l’environnement [ParkerVCP / Pelican Eggs](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) et son wrapper de console. La [licence MIT du projet amont](https://github.com/pelican-eggs/yolks/blob/10efc5dc634041daae3665f5f51b312bf0d2fd0c/LICENSE.md) couvre ses contributions. Les autres composants conservent leurs licences respectives.
+
+[Construire et tester en local](BUILD.md) · [Conditions d’utilisation](LICENSE.md) · [Licences des composants tiers](THIRD_PARTY.md)
