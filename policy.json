@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "source": "github-stable",
+  "strategy": "initial",
+  "branch": "public",
+  "minimum": {
+    "tag": "2.0.8024",
+    "sha256": "0238d535bcbecf969c2ccc08c65ca44b203d7a39351fa35a64faf5c773bff5a7"
+  },
+  "guard": "pterodactyl-v1"
+}
