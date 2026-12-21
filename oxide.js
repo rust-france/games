@@ -1,4 +1,5 @@
 'use strict';
+const network = require('./oxide-network');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -29,27 +30,29 @@ function validateReceipt(r) {
 
 function fetchArchive(r, zip, log, execute = execFileSync, limit = 2, firstAttempt = 1) {
     const url = 'https://github.com/OxideMod/Oxide.Rust/releases/download/' + r.tag + '/Oxide.Rust-linux.zip';
-    const hosts = new Set(['github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com']);
     for (let attempt = 1; attempt <= limit; attempt++) {
         // ulimit is a hard output bound even with a chunked HTTP response on older curl.
         try {
-            let next = url;
+            let next = url, domain = 'github.com';
             const deadline = Date.now() + 40000;
             for (let hop = 0; hop <= 3; hop++) {
                 const seconds = Math.ceil((deadline - Date.now()) / 1000);
                 if (seconds < 1) throw Error('oxide-fetch-timeout');
-                const reply = execute('/bin/bash', ['-c',
-                    'ulimit -f 65536 && exec curl -q --proto =https --fail --silent --show-error --connect-timeout 8 --max-time "$3" --max-filesize 67108864 --write-out "%{http_code}\\n%{redirect_url}" --output "$1" "$2"',
-                    'oxide-fetch', zip, next, String(seconds)], {encoding:'utf8', stdio:['ignore','pipe','pipe']});
+                const reply = network.observe(log.history, {
+                    source:'zip',domain,hop,attempt:firstAttempt + attempt - 1
+                }, () => execute('/bin/bash', ['-c',
+                    'ulimit -f 65536 && exec curl -q --proto =https --fail --silent --show-error --connect-timeout 8 --max-time "$4" --max-filesize 67108864 --write-out "$1" --output "$2" "$3"',
+                    'oxide-fetch', network.zipFormat, zip, next, String(seconds)], {encoding:'utf8', stdio:['ignore','pipe','pipe']}));
                 const [status, location] = reply.trim().split(/\r?\n/);
                 if (status === '200') return;
                 if (!['301','302','303','307','308'].includes(status))
                     throw Error('oxide-http-' + (/^\d{3}$/.test(status) ? status : 'unknown'));
                 let target;
                 try { target = new URL(location); } catch (_) { throw Error('oxide-redirect'); }
-                if (target.protocol !== 'https:' || !hosts.has(target.hostname) || target.username || target.password || target.port)
+                if (target.protocol !== 'https:' || !network.zipHost(target.hostname) || target.username || target.password || target.port)
                     throw Error('oxide-redirect');
                 next = target.href;
+                domain = target.hostname;
             }
             throw Error('oxide-redirect-limit');
         } catch (e) {

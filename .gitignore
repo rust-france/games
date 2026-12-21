@@ -18,6 +18,7 @@
 !/entrypoint.sh
 !/oxide-archive.js
 !/oxide-auto.js
+!/oxide-network.js
 !/oxide-layout.json
 !/oxide.js
 !/panel.js

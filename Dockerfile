@@ -25,7 +25,7 @@ COPY --chmod=0555 entrypoint.sh /entrypoint.sh
 USER root
 RUN install -d -m 0555 /opt/rust-france
 USER container
-COPY --chmod=0555 controller.js recovery.js steam.js oxide.js oxide-auto.js oxide-archive.js oxide-layout.json early.js runtime.js supervisor.js panel.js startup-history.js startup-report.js startup-store.js /opt/rust-france/
+COPY --chmod=0555 controller.js recovery.js steam.js oxide.js oxide-auto.js oxide-network.js oxide-archive.js oxide-layout.json early.js runtime.js supervisor.js panel.js startup-history.js startup-report.js startup-store.js /opt/rust-france/
 COPY --chmod=0444 policy.json /opt/rust-france/policy.json
 # A raw build never claims the specific Debian + npm recipe of a candidate.
 USER root
@@ -68,7 +68,7 @@ RUN set -eu; \
 USER container
 RUN test "$(id -u)" != 0 && node --version && curl --version && sha256sum --strict -c /opt/rust-france/mime.sha256
 USER root
-RUN echo '1.0.1 debian36-no-npm-no-xml' > /opt/rust-france/recipe && chmod 0444 /opt/rust-france/recipe
+RUN echo '1.0.2 debian36-no-npm-no-xml' > /opt/rust-france/recipe && chmod 0444 /opt/rust-france/recipe
 USER container
 # Include attribution in this build without changing the archived runtime.
 USER root
@@ -84,6 +84,6 @@ RUN --mount=type=bind,source=LICENSE.md,target=/tmp/notice-project,ro \
     install -m 0644 /tmp/notice-third-party "$dest/THIRD_PARTY.md"
 USER container
 LABEL org.opencontainers.image.source="https://github.com/rust-france/games"
-LABEL org.opencontainers.image.version="1.0.1"
+LABEL org.opencontainers.image.version="1.0.2"
 LABEL org.opencontainers.image.description="Rust dedicated server for Pterodactyl with SteamCMD recovery, Oxide startup checks and startup reports."
 COPY --chmod=0644 NOTICE.npm.txt /usr/share/doc/rust-france/NOTICE.npm.txt

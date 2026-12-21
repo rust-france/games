@@ -1,9 +1,11 @@
 'use strict';
+const network = require('./oxide-network');
 const fs = require('node:fs');
 
 // Only a full, verified offline recipe writes an image version. Never trust a
 // panel variable, the writable game volume or a previous report for this value.
 function recipeIdentity(text) {
+    if (text==='1.0.2 debian36-no-npm-no-xml\n') return {image:'1.0.2',recipe:'debian36-no-npm-no-xml'};
     if (text==='1.0.1 debian36-no-npm-no-xml\n') return {image:'1.0.1',recipe:'debian36-no-npm-no-xml'};
     // The first published image predates the semantic version label.
     if (text==='RC06 debian36-no-npm-no-xml\n') return {image:'1.0.0',recipe:'debian36-no-npm-no-xml'};
@@ -133,6 +135,8 @@ function project(raw) {
         if (!['api','zip'].includes(raw.source) || raw.status !== 200) return null;
         return {...row, source:raw.source, status:200,
             ...(number(raw.attempt,3,1) ? {attempt:raw.attempt} : {})};
+    case 'oxide-request':
+        return network.projectRequest(raw,row,number);
     case 'oxide-release':
         return {...row, build, tag, attempt:number(raw.attempt,3,1), size:number(raw.size,67108864,1),
             sha256:sha(raw.sha256)};
@@ -205,7 +209,8 @@ function describe(r) {
             '  |  exit code ' + (r.code ?? '?') + '  |  ' + seconds + ' s';
     }
     case 'oxide-cancelled': return 'Stop requested during Oxide request for ' + r.source.toUpperCase();
-    case 'oxide-http': return 'Oxide ' + r.source.toUpperCase() + '  |  HTTP ' + r.status;
+    case 'oxide-http':
+    case 'oxide-request': return network.describeRequest(r);
     case 'oxide-release': return 'Available Oxide version ' + (r.tag ?? '?') + '  |  attempt ' + n + '/3';
     case 'oxide-fetch': return 'Oxide download failed  |  ' + why;
     case 'oxide-attempt':
@@ -263,6 +268,9 @@ function overview(rows) {
         const value = duration(Date.parse(end.utc) - Date.parse(start.utc));
         if (value) times.push(label + '  |  ' + value);
     }
+    const failed = rows.findLast(row=>row.phase==='oxide-request' &&
+        !['complete','redirect','interrupted'].includes(row.stage));
+    if (failed) lines.push('Last failed Oxide request  |  '+network.describeRequest(failed));
     if (begin) lines.push('Started (UTC)  |  '+begin.utc.slice(0,19).replace('T',' '));
     if (steam) {
         const validation = attempts.every(row=>row.validate===true) ? '  |  validate yes' : '';
@@ -324,6 +332,11 @@ function render(id, events) {
             }
             continue;
         }
+        // Keep the 1.0.1 success-only event in JSON for existing consumers.
+        // Its preceding request already includes the HTTP status in the timeline.
+        const last = rows.at(-1);
+        if (r.phase==='oxide-http' && last?.phase==='oxide-request' &&
+            last.source===r.source && last.stage==='complete') continue;
         rows.push(r);
         log(describe(r));
         switch (r.phase) {

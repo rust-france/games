@@ -4,7 +4,7 @@
 
 Rust can print `Server startup complete` even when your plugins are missing. Rust-France checks the game update, verifies the Oxide installation and confirms that Oxide actually loads. Open the startup report in Pterodactyl to see which step took the most time, whether a retry worked and which plugin may need attention.
 
-> **[1.0.1](https://github.com/rust-france/games/releases/tag/1.0.1)** is available on [GHCR](https://github.com/rust-france/games/pkgs/container/games) under `:rust`. The console shows SteamCMD progress every 15 seconds. The startup report separates update time from Rust loading time.
+> **[1.0.2](https://github.com/rust-france/games/releases/tag/1.0.2)** · If an Oxide download fails, the startup report shows which host was contacted, where the request stopped and whether a retry worked. Open `logs/startup/dernier-demarrage.txt` in Pterodactyl.
 
 ## Use the image in Pterodactyl
 
@@ -13,6 +13,8 @@ Start with an isolated copy of an existing installation. Stop Rust cleanly, back
 ```text
 ghcr.io/rust-france/games:rust
 ```
+
+The [GHCR package](https://github.com/rust-france/games/pkgs/container/games) provides the rolling `:rust` tag and numbered releases. Use `ghcr.io/rust-france/games:1.0.2` to stay on this version.
 
 Keep your compatible **Startup** command, server identity, port allocations and world settings. Switching images does not initiate a wipe. SteamCMD and Oxide can change installed files, so switching back to a previous image will not restore those files.
 
@@ -67,7 +69,21 @@ In Pterodactyl, open **Files → logs → startup**. The report paths stay the s
 
 At startup, the image rotates its history to keep up to **30 days** within a **50 MiB** budget. Older records can expire sooner if space runs low.
 
-### New in 1.0.1
+### Diagnosing an Oxide download in 1.0.2
+
+The last failed request appears near the top of the report, even after a successful retry. The UTC timeline shows the release API call, the ZIP request and each redirect followed. Each line identifies the attempt, destination host, elapsed time and HTTP status when available.
+
+For example, the following sequence shows that the API worked and the timeout happened on the redirected download.
+
+```text
+Oxide 1/3  |  release API  |  api.github.com  |  HTTP 200  |  0.310 s
+Oxide 1/3  |  ZIP request  |  github.com  |  HTTP 302  |  redirect received  |  0.220 s
+Oxide 1/3  |  ZIP redirect 1  |  release-assets.githubusercontent.com  |  timeout after DNS (TCP or TLS)  |  curl 28  |  8.002 s
+```
+
+A timeout only identifies the last observed connection milestone. Some versions of curl do not report the TCP connection time if TLS never completes. The report groups those cases as `TCP or TLS`. Check the firewall logs at the same UTC time to investigate the cause. The stage stays unknown when curl provides insufficient timing data. HTTP 200 alone does not confirm a complete or valid archive. Signed links, IP addresses, headers and raw curl output are excluded from these events.
+
+### Startup progress and timing
 
 - The console shows the image version at startup and the elapsed time every 15 seconds while SteamCMD runs. The timer resets for a retry. The Steam total includes both attempts.
 - The report separates preparation from Rust startup. Steam and Oxide are included in preparation. The total appears once startup is confirmed. These timings exclude the initial Docker image pull.
@@ -97,4 +113,4 @@ These examples come from isolated tests. The online update moved Rust from build
 
 [Build and test locally](BUILD.md) · [Debian source archive](https://github.com/rust-france/games/releases/tag/1.0.0) · [Third-party notices](THIRD_PARTY.md)
 
-The image uses the [ParkerVCP / Pelican Eggs Rust environment](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) and its console wrapper. Rust-France’s original contributions are available under the [MIT License](LICENSE.md). Third-party components retain their own licenses. Versions 1.0.0 and 1.0.1 use the same parent image and Debian package versions.
+The image uses the [ParkerVCP / Pelican Eggs Rust environment](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) and its console wrapper. Rust-France’s original contributions are available under the [MIT License](LICENSE.md). Third-party components retain their own licenses. Versions 1.0.0 through 1.0.2 use the same parent image and Debian package versions.

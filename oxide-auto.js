@@ -1,4 +1,5 @@
 'use strict';
+const network = require('./oxide-network');
 const fs = require('fs');
 const path = require('path');
 const {execFileSync} = require('child_process');
@@ -39,15 +40,16 @@ function release(doc, floor, previous) {
     return pin;
 }
 
-function latest(history,log) {
+function latest(history,log,attempt=1,execute=execFileSync) {
     // Public, unauthenticated API. No redirect, credentials, proxy options from curlrc or shell.
     let response;
     try {
-        response = execFileSync('curl',['-q','--proto','=https','--silent','--show-error',
+        response = network.observe(history, {source:'api',domain:network.api,hop:0,attempt}, () =>
+            execute('curl',['-q','--proto','=https','--silent','--show-error',
             '--max-time','10','--connect-timeout','5','--max-filesize','1048576',
             '--header','Accept: application/vnd.github+json','--header','Cache-Control: no-cache',
-            '--write-out','\n%{http_code}','https://api.github.com/repos/OxideMod/Oxide.Rust/releases/latest'],
-            {timeout:12000,maxBuffer:1048600,stdio:['ignore','pipe','pipe'],encoding:'utf8'});
+            '--write-out',network.apiFormat,'https://api.github.com/repos/OxideMod/Oxide.Rust/releases/latest'],
+            {timeout:12000,maxBuffer:1048576+160,stdio:['ignore','pipe','pipe'],encoding:'utf8'}));
     } catch (e) {
         if (e.signal==='SIGTERM' && e.status===null && log?.cancelled?.()) {
             log({phase:'oxide-cancelled',source:'api'});
@@ -58,7 +60,7 @@ function latest(history,log) {
     const status = response.slice(-3);
     if (status!=='200') throw Error('oxide-api-http-'+(/^\d{3}$/.test(status)?status:'unknown'));
     history?.record({phase:'oxide-http',source:'api',status:200});
-    try { return JSON.parse(response.slice(0,-4)); }
+    try { return JSON.parse(response.slice(0,response.lastIndexOf('\n'))); }
     catch (_) { throw Error('oxide-api-json'); }
 }
 
@@ -131,7 +133,7 @@ async function install(root,build,policy,log,deps={latest,inspect,delay,commit:o
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'rust-france-'));
         let committing = false;
         try {
-            const pin = release(deps.latest(log.history,log),policy.minimum,previous);
+            const pin = release(deps.latest(log.history,log,attempt),policy.minimum,previous);
             log({phase:'oxide-release',build,attempt,...pin});
             await checkpoint(log);
             const {stage,files} = deps.inspect(root,tmp,pin,log,attempt);
