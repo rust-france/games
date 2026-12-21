@@ -7,7 +7,7 @@ Après un wipe, Rust peut afficher `Server startup complete` alors que les plugi
 **Rust-France vérifie les mises à jour de Rust et d’Oxide à chaque démarrage.** L’image contrôle ensuite qu’Oxide est actif, repère les erreurs du compilateur et compte les plugins dont elle observe le chargement. Un rapport dans Ptérodactyl indique ce qui a fonctionné, ce qui a été réparé et ce qui demande votre attention.
 
 > [!IMPORTANT]
-> **Image en cours de validation.** Les essais ont été réalisés en laboratoire. Attendez l’annonce de disponibilité avant de modifier un serveur.
+> **Version candidate.** Les essais ont été réalisés en laboratoire. Testez d’abord sur une copie isolée et sauvegardez le volume avant toute utilisation en production.
 
 ## Les quatre contrôles au démarrage
 
@@ -80,9 +80,9 @@ Le compteur compare les chargements observés aux fichiers `.cs` à la racine de
 
 </details>
 
-## Configuration prévue dans Ptérodactyl
+## Configuration dans Ptérodactyl
 
-Une fois l’image disponible, l’administrateur renseignera cette référence dans **Docker Image**. Conservez votre commande **Startup** si elle est compatible.
+Pour un essai isolé, l’administrateur renseigne cette référence dans **Docker Image**. Conservez votre commande **Startup** si elle est compatible.
 
 ```text
 ghcr.io/rust-france/games:rust
@@ -108,6 +108,10 @@ Avant toute bascule, arrêtez proprement le serveur, sauvegardez le volume et no
 
 ## Origine et licences
 
+Les contributions originales de Rust-France sont sous [licence MIT](LICENSE.md), y compris celles de l’image distribuée. Les [mentions des tiers](THIRD_PARTY.md) précisent la portée de la licence et les conditions propres aux autres composants.
+
+Les [sources Debian de cette image](https://github.com/rust-france/games/releases/tag/debian-sources-0ac3eac4c4f4) sont disponibles séparément. La page indique l’empreinte de l’image, les fichiers à télécharger et la procédure de vérification.
+
 L’image est basée sur l’environnement [ParkerVCP / Pelican Eggs](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) et son wrapper de console. La [licence MIT du projet amont](https://github.com/pelican-eggs/yolks/blob/10efc5dc634041daae3665f5f51b312bf0d2fd0c/LICENSE.md) couvre ses contributions. Les autres composants conservent leurs licences respectives.
 
-[Construire et tester en local](BUILD.md) · [Conditions d’utilisation](LICENSE.md) · [Licences des composants tiers](THIRD_PARTY.md)
+[Construire et tester en local](BUILD.md) · [Sources Debian](https://github.com/rust-france/games/releases/tag/debian-sources-0ac3eac4c4f4)

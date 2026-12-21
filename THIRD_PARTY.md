@@ -1,6 +1,18 @@
 # Origine des composants et licences
 
-Ce dépôt contient la recette de construction et les scripts de démarrage. Les [conditions Rust-France](LICENSE.md) concernent les contributions originales. Les composants tiers restent soumis à leurs propres conditions.
+Ce dépôt contient la recette de construction et les scripts de démarrage. Les contributions originales de Rust-France sont distribuées sous [licence MIT](LICENSE.md). Les composants tiers restent soumis à leurs propres licences.
+
+## Portée de la licence MIT
+
+Rust-France accorde également la licence MIT aux destinataires des contributions originales incluses dans l’image Linux amd64 suivante, y compris les scripts de la [révision de référence](https://github.com/rust-france/games/tree/16b770038155b9cd9c2a07c3b37ece10ebab3aee).
+
+```text
+ghcr.io/rust-france/games@sha256:0ac3eac4c4f4ebd3d8c36c1e81ee3b2498436115826453484d1de821f08d4409
+```
+
+Pour ces contributions, la licence MIT remplace la restriction d’usage interne figurant dans la notice historique embarquée dans cette image. Conservez le texte de la licence MIT et sa mention de copyright avec les copies ou parties substantielles de ce code. La licence de chaque composant tiers continue de s’appliquer.
+
+Les [sources Debian correspondantes](https://github.com/rust-france/games/releases/tag/debian-sources-0ac3eac4c4f4) comprennent les versions des couches intermédiaires. Le tableau `SOURCES.tsv` de l’archive associe chaque paquet binaire à sa version source. Les [mentions npm](NOTICE.npm.txt) complètent les licences conservées dans les couches héritées.
 
 ## Scripts issus de l’environnement d’origine
 
@@ -20,4 +32,4 @@ Les deux notices sont reproduites sans modification. Les textes en amont sont ce
 
 ## Avant de redistribuer une image
 
-La construction décrite dans [BUILD.md](BUILD.md) est destinée à la vérification locale. Avant toute redistribution, examiner toutes les couches du lot retenu, conserver les mentions et organiser l’accès aux sources correspondantes pour les composants dont la licence l’exige. Voir les [indications de Debian sur la redistribution](https://www.debian.org/CD/vendors/legal). Les listes de paquets et leurs empreintes ne remplacent pas ces sources.
+La construction décrite dans [BUILD.md](BUILD.md) est destinée à la vérification locale. Avant toute redistribution, examiner toutes les couches du lot retenu, conserver les mentions et organiser l’accès aux sources correspondantes pour les composants dont la licence l’exige. Voir les [indications de Debian sur la redistribution](https://www.debian.org/CD/vendors/legal). Les listes de paquets et leurs empreintes ne remplacent pas ces sources. Pour une autre construction, vérifiez que les sources correspondent aux versions effectivement distribuées.
