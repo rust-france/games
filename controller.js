@@ -33,9 +33,11 @@ async function prepare(root, policy, env, log, emit, finish, deps = {steam,oxide
     checkPolicy(policy, env);
     const build = await deps.steam.update(policy.strategy, v => {
         if (log.cancelled?.()) throw Error('prelaunch-interrupted');
-        return deps.steam.runSteam(root, v, env);
+        const run=()=>deps.steam.runSteam(root, v, env);
+        return log.progress ? log.progress.steam(run) : run();
     },
         () => deps.steam.installation(root, policy.branch), emit, log);
+    log.progress?.oxide();
     if (policy.schema===2) {
         await (deps.auto || auto).install(root,build,policy,log);
     } else {
@@ -44,7 +46,9 @@ async function prepare(root, policy, env, log, emit, finish, deps = {steam,oxide
         log({phase:'oxide', build, tag:r.tag, sha256:r.sha256});
         deps.oxide.install(root, r, log);
     }
+    log.progress?.oxideComplete();
     finish();
+    log.progress?.complete();
     emit('Done updating uMod!');
 }
 
@@ -55,12 +59,14 @@ const {session,syncDirectory}=require('./recovery');
 let reports;
 async function main() {
     if (process.getuid() === 0) throw Error('pilot-environment');
+    const panels=require('./panel');
+    const progress=panels.progress?.(console.log);
     const root = '/home/container';
     reports = require('./startup-history').begin(root);
     const policy = JSON.parse(fs.readFileSync('/opt/rust-france/policy.json', 'utf8'));
     profile(process.env);
     checkPolicy(policy, process.env);
-    const panel=require('./panel').configure(policy,process.env,os.hostname());
+    const panel=panels.configure(policy,process.env,os.hostname());
     panel.preflight(root);
     const dir = path.join(root, '.rust-france');
     try { fs.mkdirSync(dir, {mode:0o700}); } catch (e) { if (e.code !== 'EEXIST') throw e; }
@@ -94,6 +100,7 @@ async function main() {
         reports.record(row);
     };
     log.history=reports;
+    log.progress=progress;
     log.signal=stop.signal;
     log.cancelled=()=>{
         if (requested()) return true;
@@ -103,7 +110,7 @@ async function main() {
     try {
         if (resumed) {
             log({phase:'resume',reason:resumed});
-            console.log('Rust-France | Reprise unique | monde verifie | validation Steam');
+            console.log('Rust-France | One-time recovery | world verified | Steam validation');
         }
         log({phase:'steam', strategy:policy.strategy});
         await prepare(root, policy, process.env, log, console.log, () => {
@@ -125,8 +132,8 @@ async function main() {
         log({phase:'blocked',reason});
         try {
             if (!resumed && recovery.allow(reason,latch,before))
-                console.error('Rust-France | Reprise possible au prochain Start apres verification du monde.');
-        } catch { console.error('Rust-France | Reprise automatique non confirmee.'); }
+                console.error('Rust-France | Recovery is possible on the next start after the world check.');
+        } catch { console.error('Rust-France | Automatic recovery could not be confirmed.'); }
         if (requested() && ['steam-interrupted','prelaunch-interrupted'].includes(reason)) return;
         if (reason!==safeReason(e)) throw Error(reason);
         throw e;
@@ -136,7 +143,7 @@ async function main() {
 
 if (require.main === module) main().catch(e => {
     reports?.record({phase:'blocked',reason:safeReason(e)});
-    console.error('Rust-France: preparation bloquee (' + safeReason(e) + ').');
+    console.error('Rust-France: preparation blocked (' + safeReason(e) + ').');
     process.exitCode = 1;
 });
 module.exports = {prepare, profile, checkPolicy, safeReason};

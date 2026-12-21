@@ -1,10 +1,12 @@
 'use strict';
 const fs = require('node:fs');
 
-// Only a full, verified offline recipe writes a candidate identity. Never trust a
+// Only a full, verified offline recipe writes an image version. Never trust a
 // panel variable, the writable game volume or a previous report for this value.
 function recipeIdentity(text) {
-    if (text==='RC06 debian36-no-npm-no-xml\n') return {image:'RC06',recipe:'debian36-no-npm-no-xml'};
+    if (text==='1.0.1 debian36-no-npm-no-xml\n') return {image:'1.0.1',recipe:'debian36-no-npm-no-xml'};
+    // The first published image predates the semantic version label.
+    if (text==='RC06 debian36-no-npm-no-xml\n') return {image:'1.0.0',recipe:'debian36-no-npm-no-xml'};
     const match = /^(RC05(?:\.[1-9])?) (debian36-no-npm)\n$/.exec(text);
     if (match) return {image:match[1],recipe:match[2]};
     const generic = /^unqualified (direct|debian(?:32|34|36)(?:-no-npm)?)\n$/.exec(text);
@@ -24,10 +26,10 @@ const DLLS = Object.freeze([
     'Oxide.Rust.dll', 'Oxide.CSharp.dll', 'Oxide.Core.dll'
 ]);
 const points = new Map([
-    ['before-steam','avant Steam'], ['after-steam','après Steam'], ['archive','dans le ZIP'],
-    ['after-install','après installation'], ['before-launch','avant lancement'],
-    ['before-repair','avant réparation'], ['after-repair','après réparation'],
-    ['on-failure','après anomalie']
+    ['before-steam','before Steam'], ['after-steam','after Steam'], ['archive','in the ZIP'],
+    ['after-install','after installation'], ['before-launch','before launch'],
+    ['before-repair','before repair'], ['after-repair','after repair'],
+    ['on-failure','after failure']
 ]);
 
 // safeReason() is intended for private logs. Here even a syntactically valid arbitrary
@@ -151,6 +153,8 @@ function project(raw) {
     case 'oxide-installed':
         return {...row, build, tag, verified, sha256:sha(raw.sha256)};
     case 'compiler':
+        if (raw.status==='plugin-error' && typeof raw.plugin==='string' && /^[a-z][a-z0-9_]{0,63}$/i.test(raw.plugin))
+            return {...row, status:raw.status, plugin:raw.plugin};
         return ['started','download-failed','start-failed','plugin-error','error'].includes(raw.status) ? {...row, status:raw.status} : null;
     case 'runtime-start':
     case 'runtime-repair':
@@ -184,68 +188,125 @@ function project(raw) {
 }
 
 function describe(r) {
-    const n = r.attempt ?? '?', seconds = r.elapsed_ms == null ? '?' : (r.elapsed_ms / 1000).toFixed(3).replace('.',',');
-    const why = r.reason === 'unknown' ? 'motif non identifié' : r.reason;
+    const n = r.attempt ?? '?', seconds = r.elapsed_ms == null ? '?' : (r.elapsed_ms / 1000).toFixed(3);
+    const why = r.reason === 'unknown' ? 'unknown reason' : r.reason;
     switch (r.phase) {
     case 'begin':
-        return 'Avant mise à jour  |  Rust ' + (r.beforeBuild ?? 'inconnu') +
-            '  |  Dernier Oxide enregistré ' + (r.beforeOxide ?? 'inconnu');
-    case 'resume': return 'Reprise au démarrage suivant  |  ' + why;
-    case 'steam': return 'Début de la vérification SteamCMD';
+        return 'Before update  |  Rust ' + (r.beforeBuild ?? 'unknown') +
+            '  |  Last recorded Oxide version ' + (r.beforeOxide ?? 'unknown');
+    case 'resume': return 'Resuming on the next startup  |  ' + why;
+    case 'steam': return 'SteamCMD verification started';
     case 'steam-attempt': {
-        const validate = r.validate == null ? '?' : r.validate ? 'oui' : 'non';
+        const validate = r.validate == null ? '?' : r.validate ? 'yes' : 'no';
         const outcome = why === 'ok' ? 'OK, build ' + r.build : ['steam-interrupted','prelaunch-interrupted'].includes(why) ?
-            'arrêt demandé' : 'ÉCHEC ' + why + (r.dll ? ' sur ' + r.dll : '');
+            'stop requested' : 'FAILED ' + why + (r.dll ? ' on ' + r.dll : '');
         return 'Steam ' + n + '/2  |  ' + outcome + '  |  validate ' + validate +
-            (r.finishedBuild ? '  |  manifeste ' + (r.build ?? '?') + ' / journal ' + r.finishedBuild : '') +
-            '  |  code ' + (r.code ?? '?') + '  |  ' + seconds + ' s';
+            (r.finishedBuild ? '  |  manifest ' + (r.build ?? '?') + ' / log ' + r.finishedBuild : '') +
+            '  |  exit code ' + (r.code ?? '?') + '  |  ' + seconds + ' s';
     }
-    case 'oxide-cancelled': return 'Arrêt demandé pendant la requête Oxide ' + r.source.toUpperCase();
+    case 'oxide-cancelled': return 'Stop requested during Oxide request for ' + r.source.toUpperCase();
     case 'oxide-http': return 'Oxide ' + r.source.toUpperCase() + '  |  HTTP ' + r.status;
-    case 'oxide-release': return 'Oxide proposé ' + (r.tag ?? '?') + '  |  tentative ' + n + '/3';
-    case 'oxide-fetch': return 'Échec du téléchargement Oxide  |  ' + why;
+    case 'oxide-release': return 'Available Oxide version ' + (r.tag ?? '?') + '  |  attempt ' + n + '/3';
+    case 'oxide-fetch': return 'Oxide download failed  |  ' + why;
     case 'oxide-attempt':
-        return 'Oxide ' + n + '/3  |  ÉCHEC ' + why +
-            (r.reason==='oxide-archive-sha256' ? ' (empreinte du ZIP incorrecte)' : '') + (r.retry ? '  |  nouvel essai prévu' : '');
-    case 'oxide-downloaded': return 'ZIP téléchargé  |  ' + (r.bytes ?? '?') + ' octets';
-    case 'oxide-extracted': return 'ZIP vérifié et extrait  |  ' + (r.verified ?? '?') + ' fichiers';
+        return 'Oxide ' + n + '/3  |  FAILED ' + why +
+            (r.reason==='oxide-archive-sha256' ? ' (ZIP checksum mismatch)' : '') + (r.retry ? '  |  will retry' : '');
+    case 'oxide-downloaded': return 'ZIP downloaded  |  ' + (r.bytes ?? '?') + ' bytes';
+    case 'oxide-extracted': return 'ZIP verified and extracted  |  ' + (r.verified ?? '?') + ' files';
     case 'oxide-modules':
-        if (!r.mismatch) return 'Compatibilité des modules inconnue';
-        return r.mismatch.length ? 'Modules incompatibles  |  ' + r.mismatch.join(', ') : 'Modules compatibles';
-    case 'oxide-installing': return 'Début de l’installation Oxide';
+        if (!r.mismatch) return 'Module compatibility unknown';
+        return r.mismatch.length ? 'Incompatible modules  |  ' + r.mismatch.join(', ') : 'Compatible modules';
+    case 'oxide-installing': return 'Oxide installation started';
     case 'oxide-installed':
-        return 'Oxide ' + (r.tag ?? '?') + ' installé  |  ' + (r.verified ?? '?') +
-            ' fichiers vérifiés  |  SHA-256 du ZIP ' + (r.sha256 ?? 'inconnu');
-    case 'static-checks-complete': return 'Vérifications avant lancement terminées';
-    case 'blocked': return 'Préparation arrêtée  |  ' + why;
-    case 'interrupted': return 'Préparation interrompue';
+        return 'Oxide ' + (r.tag ?? '?') + ' installed  |  ' + (r.verified ?? '?') +
+            ' files verified  |  ZIP SHA-256 ' + (r.sha256 ?? 'unknown');
+    case 'static-checks-complete': return 'Pre-launch checks complete';
+    case 'blocked': return 'Preparation stopped  |  ' + why;
+    case 'interrupted': return 'Preparation interrupted';
     case 'compiler':
-        if (r.status === 'download-failed') return 'Échec du téléchargement d’Oxide.Compiler';
-        if (r.status === 'start-failed') return 'Échec du démarrage d’Oxide.Compiler';
-        if (r.status === 'plugin-error') return 'Erreur de compilation d’un plugin';
-        return r.status === 'started' ? 'Oxide.Compiler démarré' : 'Erreur signalée par Oxide.Compiler';
-    case 'runtime-start': return 'Lancement de Rust ' + n + '/2';
-    case 'runtime-early': return 'Oxide ' + (r.tag ?? '?') + ' détecté avant RCON en ' + seconds + ' s';
-    case 'runtime-uncertain': return 'Chargement précoce d’Oxide non confirmé';
-    case 'runtime-probe': return 'Échec du contrôle RCON ' + (r.check ?? '?') + '  |  ' + why;
-    case 'runtime-failed': return 'Démarrage non confirmé  |  ' + why;
-    case 'runtime-stopped': return 'Arrêt de Rust confirmé';
-    case 'runtime-repair': return 'Début de la réparation d’Oxide';
+        if (r.status === 'download-failed') return 'Oxide.Compiler download failed';
+        if (r.status === 'start-failed') return 'Oxide.Compiler failed to start';
+        if (r.status === 'plugin-error') return 'Plugin compilation failed' + (r.plugin ? '  |  '+r.plugin+'.cs' : '');
+        return r.status === 'started' ? 'Oxide.Compiler started' : 'Oxide.Compiler reported an error';
+    case 'runtime-start': return 'Starting Rust ' + n + '/2';
+    case 'runtime-early': return 'Oxide ' + (r.tag ?? '?') + ' detected before RCON in ' + seconds + ' s';
+    case 'runtime-uncertain': return 'Early Oxide detection inconclusive';
+    case 'runtime-probe': return 'Failed RCON check ' + (r.check ?? '?') + '  |  ' + why;
+    case 'runtime-failed': return 'Startup unconfirmed  |  ' + why;
+    case 'runtime-stopped': return 'Rust shutdown confirmed';
+    case 'runtime-repair': return 'Oxide repair started';
     case 'runtime-installed':
-        return 'Oxide ' + (r.tag ?? '?') + ' réinstallé  |  ' + (r.verified ?? '?') + ' fichiers vérifiés';
-    case 'runtime-ready': return 'Démarrage confirmé  |  Rust ' + r.build + '  |  Oxide ' + r.tag + ' actif' +
-        (r.method==='rcon' ? '  |  contrôle RCON' : r.method==='early' ? '  |  contrôle précoce' : '');
-    case 'runtime-cancelled': return 'Arrêt demandé avant disponibilité';
-    case 'runtime-blocked': return 'Lancement bloqué  |  ' + why;
+        return 'Oxide ' + (r.tag ?? '?') + ' reinstalled  |  ' + (r.verified ?? '?') + ' files verified';
+    case 'runtime-ready': return 'Startup confirmed  |  Rust ' + r.build + '  |  Oxide ' + r.tag + ' active' +
+        (r.method==='rcon' ? '  |  RCON check' : r.method==='early' ? '  |  early check' : '');
+    case 'runtime-cancelled': return 'Stop requested before the server was ready';
+    case 'runtime-blocked': return 'Startup blocked  |  ' + why;
     }
+}
+
+// The clock starts in the image. Never infer the time Wings spent pulling it.
+// Missing or reversed markers must not manufacture a speed or a successful boot.
+function duration(ms) {
+    if (!Number.isSafeInteger(ms) || ms < 0) return null;
+    const s = Math.floor(ms / 1000);
+    const rest = (ms % 60000 / 1000).toFixed(3);
+    return (s >= 60 ? Math.floor(s/60) + ' min ' : '') + rest + ' s';
+}
+function overview(rows) {
+    const first = phase => rows.find(r=>r.phase===phase);
+    const begin = first('begin'), launch = first('runtime-start'), ready = first('runtime-ready');
+    const attempts = rows.filter(r=>r.phase==='steam-attempt');
+    const steam = attempts.at(-1), oxide = first('oxide-installed');
+    const lines = [], times = [];
+    function interval(label, start, end) {
+        if (!start || !end || rows.indexOf(start)>=rows.indexOf(end)) return;
+        const value = duration(Date.parse(end.utc) - Date.parse(start.utc));
+        if (value) times.push(label + '  |  ' + value);
+    }
+    if (begin) lines.push('Started (UTC)  |  '+begin.utc.slice(0,19).replace('T',' '));
+    if (steam) {
+        const validation = attempts.every(row=>row.validate===true) ? '  |  validate yes' : '';
+        const result = steam.reason==='ok' ? 'build '+steam.build : 'see timeline';
+        lines.push('SteamCMD  |  '+result+'  |  '+attempts.length+' attempt'+(attempts.length>1?'s':'')+validation);
+        if (attempts.length<=2 && attempts.every(r=>r.elapsed_ms!==null))
+            times.push('SteamCMD (all attempts)  |  '+duration(attempts.reduce((sum,r)=>sum+r.elapsed_ms,0)));
+        if (steam.reason==='ok') interval('From Steam verification to Oxide installation',steam,oxide);
+    }
+    if (oxide || ready) {
+        const tag = ready?.tag ?? oxide?.tag ?? '?';
+        lines.push('Oxide  |  '+tag+(ready ? ' active' : ' installed on disk')+
+            (oxide?.verified && oxide.tag===tag ? '  |  '+oxide.verified+' files verified' : ''));
+    }
+    // Compilation and early detection belong to the current launch, not a previous repair.
+    const current = rows.slice(Math.max(0,rows.findLastIndex(r=>r.phase==='runtime-start')));
+    const compiler = current.filter(r=>r.phase==='compiler');
+    const issue = compiler.find(r=>r.status==='plugin-error');
+    // The observer emits each state at most once per launch. Keep their order so a
+    // failed download followed by a local compiler start is immediately understandable.
+    const states = [...new Set(compiler.filter(r=>r.status!=='plugin-error').map(describe))];
+    for (const state of states) lines.push('Compiler  |  '+state);
+    if (ready?.witnesses) {
+        const {seen,total}=ready.witnesses;
+        lines.push('Plugins  |  '+(!seen && !total ? 'No .cs files detected' :
+            seen+'/'+total+'  |  Observed loads / .cs files'));
+    }
+    if (issue) lines.push('First compilation error  |  '+(issue.plugin ? issue.plugin+'.cs' : 'unknown plugin')+
+        '\nLook for "Error while compiling" in oxide/logs/ for details.');
+    else if (ready?.witnesses && ready.witnesses.seen!==ready.witnesses.total)
+        lines.push('Check oxide/logs/ for the cause of the plugin count mismatch.');
+    interval('Preparation before Rust',begin,launch);
+    interval('From first Rust launch to confirmation',launch,ready);
+    interval('Total elapsed since report start',begin,ready);
+    if (times.length) lines.push('', 'Measured durations (preparation includes Steam and Oxide)', ...times);
+    return lines.join('\n');
 }
 
 function render(id, events) {
     if (typeof id !== 'string' || !/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}Z_[a-f0-9]{16}$/.test(id))
         throw Error('startup-report-id');
-    const lines = [];
+    const lines = [], rows = [];
     let incident = false, warning = false, repaired = false, archive;
-    let status = 'EN COURS OU INCOMPLET';
+    let status = 'IN PROGRESS OR INCOMPLETE';
     // No claim about who modified a file. Compare only observed values against this ZIP.
     for (const raw of events.slice(-256)) {
         const r = project(raw);
@@ -257,16 +318,17 @@ function render(id, events) {
                 const changed = DLLS.filter(k => sha(archive[k]) && r.files[k] &&
                     r.files[k] !== 'unknown' && r.files[k] !== archive[k]);
                 if (changed.length) {
-                    log('Écart avec le ZIP ' + points.get(r.point) + '  |  ' + changed.join(', '));
+                    log('ZIP mismatch ' + points.get(r.point) + '  |  ' + changed.join(', '));
                     warning = incident = true;
                 }
             }
             continue;
         }
+        rows.push(r);
         log(describe(r));
         switch (r.phase) {
         case 'steam-attempt':
-            if (['steam-interrupted','prelaunch-interrupted'].includes(r.reason)) status = 'ARRÊT DEMANDÉ';
+            if (['steam-interrupted','prelaunch-interrupted'].includes(r.reason)) status = 'STOP REQUESTED';
             else if (r.reason !== 'ok') incident = true;
             else if (r.attempt === 2) repaired = incident = true;
             break;
@@ -290,19 +352,19 @@ function render(id, events) {
             repaired = incident = true;
             break;
         case 'runtime-cancelled':
-            status = 'ARRÊT DEMANDÉ';
+            status = 'STOP REQUESTED';
             break;
         case 'interrupted':
-            if (status !== 'ARRÊT DEMANDÉ') {
+            if (status !== 'STOP REQUESTED') {
                 incident = true;
-                status = 'INTERROMPU';
+                status = 'INTERRUPTED';
             }
             break;
         case 'blocked':
         case 'runtime-blocked':
-            if (r.reason === 'steam-interrupted' || r.reason === 'prelaunch-interrupted') status = 'ARRÊT DEMANDÉ';
+            if (r.reason === 'steam-interrupted' || r.reason === 'prelaunch-interrupted') status = 'STOP REQUESTED';
             else {
-                status = 'ÉCHEC';
+                status = 'FAILED';
                 incident = true;
             }
             break;
@@ -310,19 +372,20 @@ function render(id, events) {
             if (r.witnesses) {
                 const {seen,total} = r.witnesses;
                 if (seen !== total) warning = incident = true;
-                log((seen === total ? '' : 'ATTENTION  |  ') + 'Plugins observés / fichiers .cs  |  ' +
-                    seen + '/' + total + (!seen && !total ? ' (aucun fichier détecté)' : ''));
-            } else log('Nombre de plugins non disponible');
-            status = warning ? 'DÉMARRAGE CONFIRMÉ AVEC AVERTISSEMENT' :
-                repaired ? 'SUCCÈS APRÈS RÉPARATION' : incident ? 'SUCCÈS APRÈS REPRISE' : 'SUCCÈS';
+                log((seen === total ? '' : 'WARNING  |  ') + 'Observed plugins / .cs files  |  ' +
+                    seen + '/' + total + (!seen && !total ? ' (no files detected)' : ''));
+            } else log('Plugin count unavailable');
+            status = warning ? 'STARTUP CONFIRMED WITH WARNINGS' :
+                repaired ? 'SUCCESS AFTER REPAIR' : incident ? 'SUCCESS AFTER RECOVERY' : 'SUCCESS';
             break;
         }
     }
-    const image = identity.image==='unqualified' ? 'NON QUALIFIÉE' : identity.image;
-    // RC05 is the file format signature read by the previous image during rollback.
-    const header = 'Rust-France | RC05 | ' + id + '\nRésultat  |  ' + status + '\nImage  |  ' + image +
-        '\nRecette  |  ' + identity.recipe + '\n\nChronologie en UTC\n';
-    const note = '[Début de chronologie abrégé]\n';
+    const image = identity.image==='unqualified' ? 'UNQUALIFIED' : identity.image;
+    // Keep the first line byte-compatible so 1.0.0 can update these files on rollback.
+    const header = 'Rust-France | RC05 | ' + id + '\nImage  |  ' + image + '\nResult  |  ' + status +
+        '\nRecipe  |  ' + identity.recipe + '  |  The first line records the report format and startup ID.' +
+        '\n\n' + overview(rows) + '\n\nTimeline (UTC)\n';
+    const note = '[Earlier events omitted]\n';
     let body = '';
     for (let i=lines.length-1;i>=0;i--) {
         const line = lines[i] + '\n';

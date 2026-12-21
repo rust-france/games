@@ -82,8 +82,8 @@ function stopGate(send) {
             flush();
             return connected && loaded;
         },
-        missing:()=>!connected && !loaded ? 'RCON et fin de chargement' :
-            !connected ? 'RCON' : !loaded ? 'fin de chargement' : '',
+        missing:()=>!connected && !loaded ? 'RCON and startup completion' :
+            !connected ? 'RCON' : !loaded ? 'startup completion' : '',
         request() { requested=true; flush(); }
     };
 }
@@ -99,7 +99,7 @@ function launch(panel,fresh,tag,required,notify) {
     const evidence=early.detector(tag,required,phase=>{
         try {
             notify(phase, Math.round(performance.now()-began));
-            if (phase==='runtime-early') console.log('Rust-France: Oxide confirme avant RCON.');
+            if (phase==='runtime-early') console.log('Rust-France: Oxide confirmed before RCON.');
         } catch { failed=true; }
     },witnesses,panel.observeAll);
     const child = spawn('/wrapper/wrapper.js',[panel.command],{env:panel.env,stdio:['pipe','pipe','inherit']});
@@ -132,7 +132,7 @@ function launch(panel,fresh,tag,required,notify) {
     child.stdin.on('error',() => { failed=true; });
     const readLine=early.frameLines(line=>{
         if (loading) {
-            reports?.compiler(line);
+            reports?.compiler(line,witnesses);
             evidence.observe(line);
             if (gate.observe(line)) {
                 loading=false;
@@ -151,12 +151,12 @@ function launch(panel,fresh,tag,required,notify) {
     child.stdout.pipe(process.stdout,{end:false});
     function stop() {
         if (!stopping && loading && !closed) {
-            console.error('Rust-France: arret differe, attente de RCON et de la fin du chargement.');
+            console.error('Rust-France: shutdown deferred until RCON is available and startup completes.');
             const since=performance.now();
             stopAlert=setTimeout(()=>{
-                if (!closed && loading) console.error('Rust-France: arret toujours differe apres '+
-                    Math.floor((performance.now()-since)/1000)+' s, attente de '+gate.missing()+
-                    '. Controle administrateur requis. Ne pas forcer l arret.');
+                if (!closed && loading) console.error('Rust-France: shutdown still deferred after '+
+                    Math.floor((performance.now()-since)/1000)+' s, waiting for '+gate.missing()+
+                    '. Admin review required. Do not force shutdown.');
             },30000);
             stopAlert.unref();
         }
@@ -360,11 +360,11 @@ async function main(command) {
                 current.pluginEvidence(verified);
                 reports.record(success);
                 if (report) {
-                    console.log('Rust-France | Oxide '+pin.tag+' actif | demarrage '+attempt+'/2');
-                    if (report.total) console.log('Rust-France | '+(report.seen===report.total?'':'ATTENTION | ')+
-                        (panel.observeAll?'plugins observes / sources ':'plugins temoins observes ')+report.seen+'/'+report.total);
+                    console.log('Rust-France | Oxide '+pin.tag+' active | startup attempt '+attempt+'/2');
+                    if (report.total) console.log('Rust-France | '+(report.seen===report.total?'':'WARNING | ')+
+                        (panel.observeAll?'plugins observed / source files ':'reference plugins observed ')+report.seen+'/'+report.total);
                 }
-                console.log('Rust-France: runtime confirme.');
+                console.log('Rust-France: runtime confirmed.');
             }
         });
         if (cancelled && !current) {
@@ -373,8 +373,8 @@ async function main(command) {
             const {latch,before}=JSON.parse(fs.readFileSync('/tmp/rf-preparing/prepared','utf8'));
             if (gameAlive() || original!==latch || before!==initialWorld) throw Error('guard-state-changed');
             if (recovery.allow('prelaunch-interrupted',original,initialWorld))
-                console.log('Rust-France | Arret avant Rust | reprise possible au prochain Start.');
-            else console.error('Rust-France | Reprise automatique non confirmee.');
+                console.log('Rust-France | Stopped before Rust | recovery possible on next start.');
+            else console.error('Rust-France | Automatic recovery could not be confirmed.');
         }
         if (current) {
             await Promise.race([current.exit,cancelledPromise]);
@@ -385,7 +385,7 @@ async function main(command) {
             if (interruptedStart && current.evidence().confirmed) {
                 unchanged();
                 if (recovery.allow('clean-startup-stop',original,recovery.afterStop(initialWorld)))
-                    console.log('Rust-France | Arret propre | reprise possible au prochain Start.');
+                    console.log('Rust-France | Clean shutdown | recovery possible on next start.');
             }
         }
         if (cancelled) reports.record({phase:'runtime-cancelled'});
@@ -393,13 +393,13 @@ async function main(command) {
         ready=false;
         current?.stop();
         const reason=steam.safeReason(err);
-        try { log({phase:'runtime-blocked',reason}); } catch { console.error('Rust-France: journal indisponible.'); }
-        console.error('Rust-France: runtime bloque.');
+        try { log({phase:'runtime-blocked',reason}); } catch { console.error('Rust-France: log unavailable.'); }
+        console.error('Rust-France: runtime blocked.');
         await cancelledPromise;
         if (current && (reason==='stop-unconfirmed' || !await current.stopped().catch(()=>false))) {
             // Never replace files or start again. Keep the supervisor attached
             // to a live game so container teardown cannot interrupt a save.
-            console.error('Rust-France: arret non confirme, intervention requise.');
+            console.error('Rust-France: shutdown unconfirmed, operator intervention required.');
             process.exitCode=1;
             await waitForGameExit();
         }
@@ -425,7 +425,7 @@ if (require.main===module) {
     if (process.argv[2]==='--health') health();
     else main(process.argv[2]).catch(e=>{
         reports?.record({phase:'runtime-blocked',reason:steam.safeReason(e)});
-        console.error('Rust-France: lancement refuse ('+steam.safeReason(e)+').');
+        console.error('Rust-France: launch refused ('+steam.safeReason(e)+').');
         process.exitCode=1;
     });
 }

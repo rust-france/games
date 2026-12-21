@@ -11,7 +11,7 @@ cd /home/container || exit 1
 if exec 9<. && flock -n -x 9; then
     timeout --kill-after=5s 1050s node /opt/rust-france/controller.js </dev/null &
 else
-    echo 'Rust-France: volume occupe ou verrou indisponible (previous-attempt-pending).' >&2
+    echo 'Rust-France: volume busy or lock unavailable (previous-attempt-pending).' >&2
     false &
 fi
 preparation=$!
@@ -41,7 +41,7 @@ while kill -0 "$preparation" 2>/dev/null; do
         continue
     fi
     if [[ $partial =~ ^[[:space:]]*quit[[:space:]]*$ ]]; then stop_preparation 0; fi
-    if [[ -n $partial ]]; then echo 'Rust-France: jeu en preparation, commande indisponible.'; fi
+    if [[ -n $partial ]]; then echo 'Rust-France: preparing the game, command unavailable.'; fi
     partial=''
     if (( status != 0 )); then break; fi
 done
@@ -49,7 +49,7 @@ wait "$preparation"
 result=$?
 trap - TERM INT
 if [[ $result != 0 ]]; then
-    echo 'Rust-France: preparation arretee. Consulter le diagnostic prive puis arreter dans le Panel.'
+    echo 'Rust-France: preparation stopped. Check the private diagnostic and stop the server in the panel.'
     trap 'exit 0' TERM INT
     # Remain stoppable by the operator. Wings/bot restarts encounter the persistent latch.
     while IFS= read -r command; do

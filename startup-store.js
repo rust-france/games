@@ -61,7 +61,7 @@ function owned(path, dev, max, prefix, optional=false) {
         const header=Buffer.alloc(160);
         const n=fs.readSync(fd,header,0,header.length,0);
         const data=header.subarray(0,n).toString('utf8');
-        // RC04 used the same schema and identifier, only the text prefix changed.
+        // Older reports used the same schema and identifier with a different text prefix.
         const actual=prefix.startsWith(SIGNATURE) && data.startsWith(LEGACY)
             ? LEGACY+prefix.slice(SIGNATURE.length) : prefix;
         ensure(data.startsWith(actual));
@@ -149,7 +149,13 @@ function create(root,date=new Date(),limit=LIMIT) {
 }
 function save(root,id,events,report) {
     ensure(Number.isFinite(timestamp(id)));
-    const data=JSON.stringify({schema:SCHEMA,id,events,...identity})+'\n';
+    // Version 1.0.0 and older builds expect this exact prefix when rotating history.
+    // Pretty-print the events only. Near the byte limit prefer the complete compact record.
+    const pretty=JSON.stringify(events,null,2);
+    let data=marker(id)+pretty.slice(1)+',\n  "image": '+JSON.stringify(identity.image)+
+        ',\n  "recipe": '+JSON.stringify(identity.recipe)+'\n}\n';
+    if (Buffer.byteLength(data)>JSON_MAX)
+        data=JSON.stringify({schema:SCHEMA,id,events,...identity})+'\n';
     tree(root,false,(out,history,dev)=>{
         directory(history+'/'+id,false,(folder,d)=>{
             ensure(d.dev===dev && d.uid===process.getuid());

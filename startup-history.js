@@ -6,7 +6,7 @@ const {project,render,DLLS}=require('./startup-report');
 const store=require('./startup-store');
 const steam=require('./steam');
 const scratch='/tmp/rf-boot';
-const warning='Rust-France: historique de demarrage incomplet ou indisponible.';
+const warning='Rust-France: startup history is incomplete or unavailable.';
 const quiet=()=>{};
 const disabled=Object.freeze({record:quiet, handoff:quiet, compiler:quiet, plugins:quiet, archive:quiet});
 const utc=()=>new Date().toISOString();
@@ -120,8 +120,8 @@ function observer(root,id,events,warn) {
             for (const name of DLLS) if (files[name]) hashes[name]=files[name].sha256;
             append({phase:'fingerprint',point:'archive',files:hashes});
         }),
-        compiler:protect(line=>{
-            // The RC03 compiler-failure capture includes unprefixed exceptions.
+        compiler:protect((line,sources=[])=>{
+            // Compiler startup exceptions can also appear without a prefix.
             // Classify the unavailable compiler before ordinary per-plugin errors.
             const message=line.replace(/^\[CSharp\] /,'');
             const status=/^Exception while starting compiler\b/i.test(message) ||
@@ -132,7 +132,12 @@ function observer(root,id,events,warn) {
                 line.startsWith('[CSharp] ') && /Oxide\.Compiler/i.test(line) && /failed|error|denied/i.test(line) ? 'error' : '';
             if (status && !compiler.has(status)) {
                 compiler.add(status);
-                append({phase:'compiler',status});
+                // Only the first error per launch. Do not retain compiler arguments,
+                // paths or source text, even when they mention a valid filename.
+                const name=status==='plugin-error' &&
+                    /^Error while compiling ([a-z][a-z0-9_]{0,63})(?:\.cs)?:/i.exec(message)?.[1];
+                const plugin=name ? pluginNames([name],sources,process.env)[0] : undefined;
+                append({phase:'compiler',status,plugin});
                 // At most one write per status per launch, even if every plugin fails.
                 publish();
             }
@@ -166,7 +171,7 @@ function resume(root,kit=scratch) {
         if (!Number.isFinite(store.timestamp(data.id)) || !Array.isArray(data.events) || data.events.length>96)
             throw Error('diagnostic-handoff');
         const events=data.events.map(project);
-        if (events.some(e=>!e) || events[0]?.phase!=='begin' || events.at(-1)?.phase!=='static-checks-complete')
+        if (events.some(e=>!e || e.phase==='compiler') || events[0]?.phase!=='begin' || events.at(-1)?.phase!=='static-checks-complete')
             throw Error('diagnostic-handoff');
         return observer(root,data.id,events,warn);
     } catch (e) {

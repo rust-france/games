@@ -8,8 +8,13 @@ const controls=[
     '[CrashSessionMarker]', 'Loading Oxide Core ', 'Loaded extension ', 'Unloaded extension ',
     'Loaded plugin ', 'Unloaded plugin ',
     "Success! App '258550'", "Error! App '258550'", 'Done updating uMod!', 'Starting Rust',
-    'SteamServer Connected', 'Rust-France: runtime ', 'Rust-France: Oxide confirme avant RCON.',
-    'Rust-France | Steam OK |', 'Rust-France | Oxide '
+    'SteamServer Connected', 'Rust-France: runtime ', 'Rust-France: Oxide confirmed before RCON.',
+    'Rust-France | Steam OK |', 'Rust-France | Oxide ',
+    '[Rust-France] Starting Docker image', '[Rust-France] SteamCMD',
+    '[Rust-France] Oxide', '[Rust-France] Preparation completed',
+    // Keep rejecting control strings accepted by monitoring tools for older images.
+    'Rust-France: Oxide confirme avant RCON.', '[Rust-France] Initialisation de l’image',
+    '[Rust-France] Préparation terminée'
 ];
 function reservedConsoleText(value) {
     // Keep literal line breaks and tabs in ordinary descriptions.

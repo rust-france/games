@@ -1,117 +1,101 @@
 # Rust-France Docker
 
-**Serveurs Rust sous Ptérodactyl** · Linux amd64 · SteamCMD · Oxide stable
+**Rust Dedicated Server for Pterodactyl** · Linux amd64 · SteamCMD · Stable Oxide
 
-Après un wipe, Rust peut afficher `Server startup complete` alors que les plugins sont inactifs. Sur un serveur x2, la première caisse peut alors donner le butin d’un serveur classique.
-
-**Rust-France vérifie les mises à jour de Rust et d’Oxide à chaque démarrage.** L’image contrôle ensuite qu’Oxide est actif, repère les erreurs du compilateur et compte les plugins dont elle observe le chargement. Un rapport dans Ptérodactyl indique ce qui a fonctionné, ce qui a été réparé et ce qui demande votre attention.
+Rust can print `Server startup complete` even when your plugins are missing. Rust-France checks the game update, verifies the Oxide installation and confirms that Oxide actually loads. Open the startup report in Pterodactyl to see which step took the most time, whether a retry worked and which plugin may need attention.
 
 > [!IMPORTANT]
-> **Version candidate.** Les essais ont été réalisés en laboratoire. Testez d’abord sur une copie isolée et sauvegardez le volume avant toute utilisation en production.
+> **1.0.1 is a source release.** It adds SteamCMD progress updates and clearer startup reports. The shared Docker tag below still serves **1.0.0**, tested on a Pterodactyl development server. To try the changes now, [build 1.0.1 locally](BUILD.md).
 
-## Les quatre contrôles au démarrage
+## Use the image in Pterodactyl
 
-| Étape | Ce que fait l’image |
-| --- | --- |
-| **1 · Mise à jour de Rust** | SteamCMD vérifie les fichiers avec `validate`. L’image recoupe le résultat avec le journal Steam, le manifeste et les binaires. En cas d’erreur récupérable comme `0x486`, elle réessaie une fois. Le diagnostic conserve l’erreur intermédiaire sans l’envoyer à la console. |
-| **2 · Installation d’Oxide** | L’image vérifie le ZIP Linux officiel, l’extrait à part, contrôle sa compatibilité avec Rust puis relit les fichiers installés. En cas d’erreur temporaire, elle peut faire jusqu’à trois tentatives. Si la vérification échoue, le jeu ne démarre pas. |
-| **3 · Chargement d’Oxide** | Dès le lancement de Rust, l’image cherche les signes de chargement d’Oxide et vérifie sa version. En cas de doute, elle interroge le jeu via WebRCON. Si Rust démarre sans Oxide, une réparation est possible sous conditions. |
-| **4 · Compilation et plugins** | `Oxide.Compiler` transforme les fichiers `.cs` en plugins exécutables. L’image signale les erreurs du compilateur et les écarts entre plugins observés et fichiers présents. Ce seul avertissement ne relance pas le serveur. |
-
-Rust gère la carte et les sauvegardes. L’image laisse la génération de carte se terminer, même au-delà de cinq minutes. Une fois le serveur prêt, la console reste disponible et l’image ne recherche plus de mises à jour pendant la partie.
-
-<details>
-<summary>Comment l’image vérifie-t-elle la mise à jour d’Oxide ?</summary>
-
-L’image consulte la [dernière publication stable d’Oxide.Rust](https://github.com/OxideMod/Oxide.Rust/releases/latest). Elle contrôle la provenance du ZIP, sa taille et son empreinte SHA-256 publiée par GitHub. Elle refuse notamment un retour à une version antérieure à celle enregistrée ou une archive modifiée sous le même numéro.
-
-Avant l’installation, elle vérifie les chemins et le contenu du ZIP, puis compare les identifiants des sept DLL que cette version d’Oxide modifie. Le message `Done updating uMod!` arrive après les contrôles sur disque. L’image vérifie ensuite dans la console du lancement en cours que le noyau Oxide, l’extension C# et la version attendue d’Oxide.Rust se chargent.
-
-**Essai simulé avec un ZIP corrompu.** L’image a rejeté la première archive avant extraction parce que son empreinte était incorrecte. La deuxième tentative a réussi avec l’archive conforme.
-
-</details>
-
-<details>
-<summary>Quand le serveur peut-il être relancé automatiquement ?</summary>
-
-Si Rust indique un démarrage sans mod et que deux contrôles WebRCON concordent sur l’absence d’Oxide, l’image demande un arrêt propre. Après confirmation de l’arrêt et contrôle de la carte et de la sauvegarde, elle peut réinstaller Oxide depuis le ZIP déjà vérifié et relancer Rust **une seule fois**.
-
-Une simple perte de connexion ne suffit pas à autoriser cette réparation. Une carte personnalisée par URL ou des sauvegardes ambiguës l’excluent. L’image n’ajoute aucun blocage réseau pendant ces contrôles.
-
-</details>
-
-## Lire le résultat sans SSH
-
-Dans Ptérodactyl, ouvrez **Fichiers → logs → startup**. Consultez `dernier-demarrage.txt` pour le dernier lancement et `dernier-incident.txt` pour la dernière anomalie enregistrée.
-
-Extrait abrégé d’une mise à jour réelle en laboratoire, le 21 décembre 2026. **SteamCMD a eu besoin de deux essais. Rust a démarré une seule fois.**
-
-```text
-Résultat  |  SUCCÈS APRÈS RÉPARATION
-
-Steam 1/2  |  ÉCHEC steam-state-0x486 sur Facepunch.Console.dll
-Steam 2/2  |  OK, build 27502668
-Oxide 2.0.8159 installé  |  34 fichiers vérifiés
-Oxide 2.0.8159 détecté avant RCON en 15,231 s
-Oxide.Compiler démarré
-Plugins observés / fichiers .cs  |  2/2
-```
-
-Rust est passé de `27466794` à `27502668` et Oxide de `2.0.8115` à `2.0.8159`. Dans cet essai, l’image a détecté Oxide 15 secondes après le lancement de Rust et confirmé le démarrage du serveur environ une minute après ce lancement.
-
-## Oxide est actif, mais les plugins fonctionnent-ils ?
-
-| Essai en laboratoire | Plugins / fichiers `.cs` | Interprétation |
-| --- | --- | --- |
-| Mise à jour en ligne | **2/2** | Oxide chargé. Les deux plugins ont aussi été confirmés par WebRCON pendant l’essai. |
-| Essai hors réseau avec compilateur déjà installé | **2/2** | Le téléchargement du compilateur a échoué. La copie locale a démarré et les deux plugins ont été confirmés par WebRCON. |
-| Panne provoquée du compilateur, téléchargements simulés | **0/2** | Oxide chargé, compilation impossible. Le rapport signale le défaut du compilateur. |
-| Serveur sans plugin, en ligne | **0/0** | Démarrage normal. Aucun plugin obligatoire. |
-
-Le compteur compare les chargements observés aux fichiers `.cs` à la racine de `oxide/plugins/`. Vérifiez en jeu les fonctions indispensables. L’image ne met pas à jour vos plugins et ne répare pas automatiquement le compilateur.
-
-<details>
-<summary>Diagnostic, commandes de console et historique sur 30 jours</summary>
-
-- **Serveur démarré avec avertissement** — après `Rust-France: runtime confirme.`, saisissez séparément `oxide.version` et `oxide.plugins` dans la console. Vérifiez les plugins indispensables et les erreurs de compilation dans `oxide/logs/`.
-- **Démarrage bloqué** — relevez la dernière étape, le code d’erreur et les versions. Évitez les arrêts forcés en série et conservez le dossier `.rust-france/` qui sert à la reprise.
-- **Incident précédent** — comparez les dates UTC de `dernier-demarrage.txt` et `dernier-incident.txt`. Un démarrage réussi peut laisser en place le rapport d’un incident plus ancien.
-- **Historique** — chaque dossier horodaté de `history/` contient un rapport et un diagnostic JSON. La rotation au démarrage vise 30 jours dans une limite de 50 Mio. Gardez les journaux bruts et les secrets hors des discussions publiques.
-
-</details>
-
-## Configuration dans Ptérodactyl
-
-Pour un essai isolé, l’administrateur renseigne cette référence dans **Docker Image**. Conservez votre commande **Startup** si elle est compatible.
+Start with an isolated copy of an existing installation. Stop Rust cleanly, back up the persistent volume and record your previous image. Enter this reference in **Docker Image**.
 
 ```text
 ghcr.io/rust-france/games:rust
 ```
 
+Keep your compatible **Startup** command, server identity, port allocations and world settings. Switching images does not initiate a wipe. SteamCMD and Oxide can change installed files, so switching back to a previous image will not restore those files.
+
 <details>
-<summary>Vérifier la compatibilité avant de changer d’image</summary>
+<summary>Check your server configuration</summary>
 
-| Élément | Configuration attendue |
+| Setting | Requirement |
 | --- | --- |
-| Installation | Serveur existant avec SteamCMD et Rust dans le volume persistant `/home/container`, accessible en écriture à l’utilisateur du conteneur, sans droits root |
-| Rust | Application `258550`, branche publique, `AUTO_UPDATE` vide ou `1` |
-| Oxide | `FRAMEWORK=oxide` recommandé. Carbon et les branches expérimentales sont exclus. |
-| Démarrage | Commande `RustDedicated` compatible, identité explicite et ports attribués par le Panel. Les scripts shell personnalisés ne sont pas pris en charge. |
-| Carte | Carte procédurale avec taille et seed, ou URL HTTPS seule pour une carte personnalisée |
-| Console | WebRCON activé, adresse IPv4 locale au conteneur et mot de passe fourni par une variable du Panel |
+| Persistent volume | SteamCMD and Rust already installed in `/home/container`, writable by the non-root container user |
+| Steam | App `258550`, public branch, `AUTO_UPDATE` empty or `1` |
+| Framework | Set `FRAMEWORK=oxide` for stable Oxide. Carbon and staging builds are unsupported. |
+| Startup | A compatible `RustDedicated` command with an explicit server identity and assigned ports. Custom shell scripts are unsupported. |
+| World | A procedural map with a size and seed, or an HTTPS custom map URL without size or seed |
+| Console | WebRCON enabled, a container-local IPv4 address and a password supplied through the panel’s `RCON_PASS` variable |
 
-Testez d’abord sur une copie isolée, notamment si vos plugins dépendent de bibliothèques natives. Cette version ne fournit ni npm ni libxml2.
-
-Avant toute bascule, arrêtez proprement le serveur, sauvegardez le volume et notez l’image précédente. Conservez l’identité, les ports et les paramètres de carte. Le changement d’image ne lance aucun wipe. Revenir à l’image précédente ne restaure pas les fichiers modifiés.
+Test plugins with native dependencies separately. The runtime excludes npm and libxml2.
 
 </details>
 
-## Origine et licences
+## What happens at startup
 
-Les contributions originales de Rust-France sont sous [licence MIT](LICENSE.md), y compris celles de l’image distribuée. Les [mentions des tiers](THIRD_PARTY.md) précisent la portée de la licence et les conditions propres aux autres composants.
+| Step | What the image checks |
+| --- | --- |
+| **1. Update Rust** | Runs SteamCMD with `validate` from the first attempt and checks the current Steam log, manifest and binaries. A recoverable error such as `0x486` allows one retry before the game starts. The diagnostic records the intermediate error without echoing it to the console. |
+| **2. Install Oxide** | Verifies the official Linux archive, extracts it separately, checks compatibility with Rust and verifies the installed files. Transient failures allow up to three attempts in total. If verification fails, the game stays stopped. |
+| **3. Confirm Oxide is running** | Looks for the Oxide core, C# extension and expected Rust extension version during this launch. Uses WebRCON if the console evidence is inconclusive. |
+| **4. Check plugins** | Reports compiler errors and compares observed plugin loads with the `.cs` files directly under `oxide/plugins/`. A mismatch alone does not trigger a restart. A server with no plugins can start normally. |
 
-Les [sources Debian de cette image](https://github.com/rust-france/games/releases/tag/debian-sources-0ac3eac4c4f4) sont disponibles séparément. La page indique l’empreinte de l’image, les fichiers à télécharger et la procédure de vérification.
+Rust manages world generation and saves. A map that takes more than five minutes to load can finish normally. Update checks run only at startup.
 
-L’image est basée sur l’environnement [ParkerVCP / Pelican Eggs](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) et son wrapper de console. La [licence MIT du projet amont](https://github.com/pelican-eggs/yolks/blob/10efc5dc634041daae3665f5f51b312bf0d2fd0c/LICENSE.md) couvre ses contributions. Les autres composants conservent leurs licences respectives.
+<details>
+<summary>How archive verification and recovery work</summary>
 
-[Construire et tester en local](BUILD.md) · [Sources Debian](https://github.com/rust-france/games/releases/tag/debian-sources-0ac3eac4c4f4)
+The image checks the origin, size and GitHub-published SHA-256 digest of the [latest stable Oxide.Rust release](https://github.com/OxideMod/Oxide.Rust/releases/latest). It rejects downgrades and changed archives under a previously recorded version. Before installing, it checks archive paths and contents and compares the module identifiers of the seven DLLs that Oxide patches.
+
+`Done updating uMod!` confirms the on-disk checks. Runtime confirmation follows once Rust launches.
+
+If Rust reports an unmodded startup and two WebRCON checks agree that Oxide is absent, the image requests a clean stop. After confirming shutdown and checking the world and save, it can reinstall Oxide from the verified archive and start Rust **once more**. A lost connection alone cannot trigger this repair. Custom map URLs and ambiguous saves rule it out. The image does not block player connections during these checks.
+
+</details>
+
+## Read the startup report
+
+In Pterodactyl, open **Files → logs → startup**. The report paths stay the same across upgrades. The first line identifies the file format for compatibility with earlier readers. Read the **Image** line for the release number.
+
+| File | When to open it |
+| --- | --- |
+| `dernier-demarrage.txt` | Check the latest startup, installed versions and plugin counts. |
+| `dernier-incident.txt` | Investigate the most recent incident. Compare UTC timestamps because it can predate the latest successful startup. |
+| `history/<startup-id>/rapport.txt` | Review one startup, including the current one. Every restart gets its own directory, even without a wipe. |
+| `history/<startup-id>/diagnostic.json` | Inspect structured events for troubleshooting. The text report is easier to read. |
+
+At startup, the image rotates its history to keep up to **30 days** within a **50 MiB** budget. Older records can expire sooner if space runs low.
+
+### New in 1.0.1
+
+- The console shows the image version at startup and the elapsed time every 15 seconds while SteamCMD runs. The timer resets for a retry. The Steam total includes both attempts.
+- The report separates preparation from Rust startup. Steam and Oxide are included in preparation. The total appears once startup is confirmed. These timings exclude the initial Docker image pull.
+- When the first compilation error identifies a recognized source file, the report names it. Open `oxide/logs/` for the full compiler message.
+
+### If the report shows a warning
+
+Run `oxide.version` and `oxide.plugins` separately in the console after startup. Check essential plugin behavior in game, even if the counts match. The image does not update plugins or repair the compiler automatically.
+
+If startup is blocked, record the last step, error code and versions. Keep `.rust-france/` intact for recovery and avoid repeated forced stops. Keep raw logs, passwords and tokens out of public issues.
+
+<details>
+<summary>What the plugin counts mean in practice</summary>
+
+| Test scenario | Observed loads / source files | Result |
+| --- | --- | --- |
+| Online update | **2/2** | SteamCMD recovered from `0x486` on its second attempt. Rust launched once. WebRCON confirmed both plugins. |
+| Offline with a cached compiler | **2/2** | The download failed, but the cached compiler started. WebRCON confirmed both plugins. |
+| Simulated compiler failure | **0/2** | Oxide loaded. The report flagged a compiler problem. |
+| No plugins installed | **0/0** | Normal startup. |
+
+These examples come from isolated tests. The online update moved Rust from build `27466794` to `27502668` and Oxide from `2.0.8115` to `2.0.8159`.
+
+</details>
+
+## Building and licensing
+
+[Build and test locally](BUILD.md) · [Debian source archive](https://github.com/rust-france/games/releases/tag/1.0.0) · [Third-party notices](THIRD_PARTY.md)
+
+The image uses the [ParkerVCP / Pelican Eggs Rust environment](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) and its console wrapper. Rust-France’s original contributions are available under the [MIT License](LICENSE.md). Third-party components retain their own licenses. Versions 1.0.0 and 1.0.1 use the same parent image and Debian package versions.

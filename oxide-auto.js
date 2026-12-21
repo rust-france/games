@@ -80,7 +80,7 @@ function inspect(root, tmp, pin, log, attempt=1, execute=execFileSync) {
 
 const retryable = /^(?:oxide-(?:module-mismatch|asset-pending|asset-length|older-release|archive-sha256|fetch-timeout)|oxide-api-http-(?:429|5\d\d)|oxide-(?:api-curl|fetch)-(?:6|7|18|28|52|56)(?:-http-\d{3})?|oxide-fetch-22-http-(?:404|429|5\d\d))$/;
 // The caller holds the volume lock. Never promote, overwrite or silently
-// remove a receipt left by an interrupted transaction, including RC04's name.
+// remove a receipt left by an interrupted transaction, including the legacy filename.
 function preflight(root) {
     const dir = path.join(root,'.rust-france');
     const entries = fs.opendirSync(dir);

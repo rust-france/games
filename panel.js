@@ -175,11 +175,52 @@ function diagnostic(emit) {
         if (!row.phase && row.reason==='ok' && [1,2].includes(row.attempt) && /^[1-9]\d{0,11}$/.test(row.build)) {
             attempt=row.attempt;
             build=row.build;
-            emit('Rust-France | Steam OK | build '+build+' | '+(attempt===2?'reprise OK (2/2)':'1 tentative'));
+            emit('Rust-France | Steam OK | build '+build+' | '+(attempt===2?'recovered (2/2)':'1 attempt'));
         }
         if (attempt && row.phase==='oxide-installed' && row.build===build &&
             /^2\.0\.\d{1,7}$/.test(row.tag) && Number.isSafeInteger(row.verified) && row.verified>0)
-            emit('Rust-France | Oxide '+row.tag+' | '+row.verified+' fichiers verifies');
+            emit('Rust-France | Oxide '+row.tag+' | '+row.verified+' files verified');
+    };
+}
+
+// Time the preparation only. A heartbeat reports elapsed time, never an inferred
+// download percentage or output from Steam. It must not keep the process alive.
+function progress(emit, clock=performance, timers=globalThis) {
+    const started=clock.now();
+    const {image}=require('./startup-report').identity;
+    const write=text=>emit('[Rust-France] '+text);
+    const elapsed=since=>{
+        const seconds=Math.floor((clock.now()-since)/1000);
+        if (seconds<1) return 'less than 1 s';
+        return (seconds>=60 ? Math.floor(seconds/60)+' min ' : '')+(seconds%60)+' s';
+    };
+    let attempts=0, steamStart, oxideStart;
+    write('Starting Docker image '+image);
+    return {
+        async steam(run) {
+            const start=clock.now();
+            steamStart??=start;
+            const attempt='attempt '+(++attempts)+'/2';
+            write('SteamCMD | Checking Rust installation | '+attempt);
+            const timer=timers.setInterval(()=>{
+                write('SteamCMD in progress... '+elapsed(start)+' | '+attempt);
+            },15000);
+            try {
+                timer.unref();
+                return await run();
+            } finally { timers.clearInterval(timer); }
+        },
+        oxide() {
+            write('SteamCMD completed in '+elapsed(steamStart));
+            oxideStart=clock.now();
+            write('Oxide | Checking the latest stable release and verifying the archive...');
+        },
+        oxideComplete() {
+            write('Oxide | Installation and verification completed in '+elapsed(oxideStart));
+        },
+        complete() {
+            write('Preparation completed in '+elapsed(started));
+        }
     };
 }
 
@@ -203,4 +244,4 @@ function configure(policy,env,_hostname,mode,interfaces=os.networkInterfaces()) 
         fresh:true,required:[],witnesses,observeAll:true,world:check,recovery,
         preflight:root=>check(root+'/server',true)};
 }
-module.exports={configure};
+module.exports={configure,progress};
