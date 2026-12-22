@@ -175,7 +175,7 @@ test('Steam reports elapsed time and clears the timer after failures and retries
     progress.complete();
     assert.deepEqual(lines.slice(-4), [
         '[Rust-France] SteamCMD completed in 30 s',
-        '[Rust-France] Oxide | Checking the latest stable release and verifying the archive...',
+        '[Rust-France] Oxide | Checking the latest stable release and verifying the archive... | attempt 1/3',
         '[Rust-France] Oxide | Installation and verification completed in 5 s',
         '[Rust-France] Preparation completed in 35 s'
     ]);
@@ -201,6 +201,7 @@ test('Preparation includes the checks and only a confirmed startup gets a total 
 
 test('Only known build recipes identify the current or previous release', () => {
     const recipe = 'debian36-no-npm-no-xml';
+    assert.deepEqual(recipeIdentity('1.0.3 ' + recipe + '\n'), {image: '1.0.3', recipe});
     assert.deepEqual(recipeIdentity('1.0.2 ' + recipe + '\n'), {image: '1.0.2', recipe});
     assert.deepEqual(recipeIdentity('1.0.1 ' + recipe + '\n'), {image: '1.0.1', recipe});
     assert.deepEqual(recipeIdentity('RC06 ' + recipe + '\n'), {image: '1.0.0', recipe});
@@ -432,4 +433,205 @@ test('A requested stop during either download stays a stop, with no retry or inc
         assert.equal(report.incident,false);
         assert.doesNotMatch(report.text,/Last failed|private-stop/);
     }
+});
+
+// Recovery uses Linux file descriptors, link counts and nanosecond timestamps.
+const linuxTest=process.platform==='linux' ? test : test.skip;
+const timeoutReason='oxide-api-curl-28';
+
+function recoveryFixture(t, reason=timeoutReason, empty=false) {
+    const fs=require('node:fs'), {join}=require('node:path');
+    const root=fs.mkdtempSync(join(require('node:os').tmpdir(),'rf-resume-'));
+    t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+    const dir=join(root,'.rust-france'), folder=join(root,'server','rust');
+    fs.mkdirSync(dir,{mode:0o700});
+    fs.mkdirSync(folder,{recursive:true});
+    const save=join(folder,'proceduralmap.3500.1234.291.sav'), map=save.slice(0,-4)+'.map';
+    if (!empty) {
+        fs.writeFileSync(save,'world');
+        fs.writeFileSync(map,'layout');
+    }
+    const panel=require('./panel').configure(policy,{
+        STARTUP:'./RustDedicated -batchmode +server.identity rust +server.seed 1234 +server.worldsize 3500 '+
+            '+server.port 30000 +rcon.port 30002 +rcon.web 1 +rcon.password "${RCON_PASS}"',
+        RCON_PASS:'fixture'
+    },'test','--panel',{});
+    const session=(held=true)=>require('./recovery').session(root,panel,held);
+    const first=session();
+    assert.equal(first.begin(),null);
+    if (reason) assert.ok(first.allow(reason,first.latch(),first.baseline()));
+    const refresh=file=>{
+        const stat=fs.statSync(file,{bigint:true});
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,15);
+        fs.chmodSync(file,Number(stat.mode & 0o777n));
+        assert.notEqual(stat.ctimeNs,fs.statSync(file,{bigint:true}).ctimeNs);
+    };
+    return {fs,save,map,panel,session,refresh,first,marker:join(dir,'pending'),
+        ticket:join(dir,'resume.json'),spent:join(dir,'resume-spent.json')};
+}
+
+for (const reason of [timeoutReason,'oxide-fetch-28-http-000','oxide-api-http-503']) {
+    linuxTest('Refresh permissions after '+reason+' without weakening the handoff',t=>{
+        const {session,refresh,save,map,marker,ticket,fs}=recoveryFixture(t,reason);
+        for (const f of [save,map,marker,ticket]) refresh(f);
+        const next=session();
+        assert.equal(next.begin(),reason);
+        const proof=next.bootProof();
+        assert.match(proof,/^[a-f0-9]{64}$/);
+        assert.doesNotThrow(()=>session().checkBeforeLaunch(proof));
+        assert.throws(()=>session().checkBeforeLaunch(true),/resume-proof-changed/);
+        assert.throws(session().begin,/pending-spent/);
+        assert.equal(next.allow(reason,next.latch(),next.baseline()),false);
+        refresh(save);
+        assert.throws(()=>session().checkBeforeLaunch(proof),/resume-proof-changed/);
+        assert.equal(fs.readFileSync(save,'utf8'),'world');
+    });
+}
+
+for (const [label,code,change] of [
+    ['edited save','save-changed',v=>v.fs.writeFileSync(v.save,'WORLD')],
+    ['edited map','map-changed',v=>v.fs.writeFileSync(v.map,'LAYOUT')],
+    ['missing map','missing',v=>v.fs.unlinkSync(v.map)],
+    ['same bytes on a new inode','save-changed',v=>{
+        v.fs.renameSync(v.save,v.save+'.old'); v.fs.writeFileSync(v.save,'world');
+    }],
+    ['different seed','profile',v=>{v.panel.recovery.stem='proceduralmap.3500.9999.';}],
+    ['symlink','unsafe',v=>{v.fs.unlinkSync(v.map); v.fs.symlinkSync(v.save,v.map);}],
+    ['hard link','world-unsafe',v=>v.fs.linkSync(v.map,v.map+'.alias')],
+    ['marker replaced','marker-changed',v=>{
+        v.fs.renameSync(v.marker,v.marker+'.old'); v.fs.writeFileSync(v.marker,'',{mode:0o600});
+    }],
+    ['marker exposed','marker-unsafe',v=>v.fs.chmodSync(v.marker,0o644)],
+    ['exposed ticket','record',v=>v.fs.chmodSync(v.ticket,0o644)],
+    ['truncated ticket','record',v=>v.fs.writeFileSync(v.ticket,'{')],
+    ['spent plus ticket','spent',v=>v.fs.copyFileSync(v.ticket,v.spent)],
+    ['untrusted reason','record',v=>v.fs.writeFileSync(v.ticket,JSON.stringify({version:1,reason:'private-canary'}))],
+    ['wrong SHA-256 only','save-changed',v=>{
+        const doc=JSON.parse(v.fs.readFileSync(v.ticket));
+        doc.world.save=doc.world.save.slice(0,-64)+'0'.repeat(64);
+        v.fs.writeFileSync(v.ticket,JSON.stringify(doc)); v.refresh(v.save);
+    }]
+]) linuxTest('Network recovery rejects '+label,t=>{
+    const v=recoveryFixture(t);
+    change(v);
+    const reason='previous-attempt-pending-'+code;
+    assert.throws(v.session().begin,{message:reason});
+    assert.ok(v.fs.existsSync(v.ticket));
+    assert.equal(project({phase:'blocked',utc:netTime,reason}).reason,reason);
+    assert.equal(project({phase:'blocked',utc:netTime,reason:'previous-attempt-pending-private-canary'}).reason,'unknown');
+});
+
+linuxTest('A settled pre-install failure releases only its own attempt',t=>{
+    const {first,session,fs,marker,ticket,spent,save,map}=recoveryFixture(t,null);
+    assert.equal(session().releaseBeforeInstall(),false);
+    assert.equal(session(false).releaseBeforeInstall(),false);
+    assert.throws(session().begin,/pending-no-ticket/);
+    assert.equal(first.releaseBeforeInstall(),true);
+    for (const f of [marker,ticket,spent]) assert.ok(!fs.existsSync(f));
+    assert.equal(fs.readFileSync(save,'utf8'),'world');
+    assert.equal(fs.readFileSync(map,'utf8'),'layout');
+    for (let i=0;i<3;i++) {
+        const next=session();
+        assert.equal(next.begin(),null);
+        assert.equal(first.releaseBeforeInstall(),false);
+        assert.equal(next.releaseBeforeInstall(),true);
+    }
+});
+
+linuxTest('A pre-install failure restores a verified legacy receipt unchanged',t=>{
+    const {session,fs,spent,ticket}=recoveryFixture(t);
+    const original=fs.readFileSync(ticket);
+    for (let i=0;i<2;i++) {
+        const next=session();
+        assert.equal(next.begin(),timeoutReason);
+        assert.ok(next.releaseBeforeInstall());
+        assert.deepEqual(fs.readFileSync(ticket),original);
+        assert.ok(!fs.existsSync(spent));
+    }
+    assert.equal(session().begin(),timeoutReason);
+    assert.throws(session().begin,/pending-spent/);
+});
+
+linuxTest('A changed world cannot rearm a legacy receipt',t=>{
+    const {session,fs,save,ticket}=recoveryFixture(t);
+    const next=session();
+    next.begin();
+    fs.writeFileSync(save,'WORLD');
+    assert.throws(next.releaseBeforeInstall,/resume-save-changed/);
+    assert.ok(!fs.existsSync(ticket));
+    assert.throws(session().begin,/pending-spent/);
+});
+
+for (const state of ['ticket','spent','marker','sealed']) linuxTest('Never release '+state+' on failure',t=>{
+    const v=recoveryFixture(t,null);
+    if (state==='sealed') v.first.seal();
+    else if (state==='marker') v.refresh(v.marker);
+    else v.fs.writeFileSync(v[state],'unexpected',{mode:0o600});
+    assert.equal(v.first.releaseBeforeInstall(),false);
+    assert.ok(v.fs.existsSync(v.marker));
+    assert.throws(v.session().begin,/pending-/);
+});
+
+test('Retry only explicit transient Steam failures and bound the whole start',async()=>{
+    for (const [code,line,reason] of [[1,'FAILED (No Connection)','steam-network'],
+        [0,"ERROR! Failed to install app '258550' (Timeout)",'steam-network'],
+        [0,'FAILED (No Connection)','steam-network'],[124,'','steam-timeout']]) {
+        const bad=steam.assess(code,line,'');
+        const run=runSteam([bad,bad]);
+        await assert.rejects(run.result,{message:reason});
+        assert.deepEqual(run.calls,[true,true]);
+        assert.deepEqual(run.log.map(e=>e.retry),[true,false]);
+        assert.deepEqual(run.output,[]);
+        const good=runSteam([bad,steam.assess(0,steam.CURRENT,'')]);
+        assert.equal(await good.result,'42');
+        assert.deepEqual(good.output,[steam.CURRENT]);
+    }
+    for (const text of ['Access denied','disk write failure','No space left'])
+        assert.equal(steam.assess(124,text,'FAILED (No Connection)').retry,false);
+    assert.equal(steam.assess(1,'Unknown error','').retry,false);
+    assert.equal(steam.assess(0,steam.CURRENT,'CDN connection timed out').success,steam.CURRENT);
+});
+
+test('Console uses only safe attempt fields, known domains and fixed advice',()=>{
+    const lines=[];
+    const ui=require('./panel').progress(line=>lines.push(line));
+    const request={phase:'oxide-request',attempt:2,hop:0,domain:'api.github.com',source:'api',
+        curl:28,stage:'tls-timeout',details:'private-canary',elapsed_ms:5000};
+    ui.failure(request);
+    ui.failure({...request,domain:'private-canary'});
+    ui.failure({...request,stage:'private-canary'});
+    ui.failure({phase:'oxide-attempt',attempt:2,retry:true,reason:'private-canary'});
+    ui.failure({attempt:1,validate:true,retry:true,reason:'steam-state-0x486'});
+    assert.equal(lines.length,4);
+    assert.match(lines[1],/2\/3.*api.github.com.*TLS.*curl 28/);
+    assert.match(lines[2],/Retrying in 15 s/);
+    assert.match(lines[3],/Retrying with validation/);
+    assert.doesNotMatch(lines.join(' '),/private-canary|0x486|Error! App/);
+    const rejected=project({phase:'blocked',reason:'steam-network',utc:netTime,action:'private-canary'});
+    assert.equal(rejected.action,undefined);
+    assert.equal(rejected.reason,'steam-network');
+    for (const action of ['review','restart']) {
+        const row=project({...rejected,action});
+        assert.deepEqual(project(row),row);
+        assert.equal(row.action,action);
+    }
+});
+
+linuxTest('Metadata tolerance is confined to network recovery with an exclusive lease',t=>{
+    const v=recoveryFixture(t,'clean-startup-stop');
+    v.refresh(v.save);
+    assert.throws(v.session().begin,/pending-mismatch/);
+    const w=recoveryFixture(t);
+    assert.throws(w.session(false).begin,/pending-lock/);
+    assert.equal(w.session().begin(),timeoutReason);
+    w.fs.unlinkSync(w.spent);
+    assert.throws(()=>w.session().checkBeforeLaunch('a'.repeat(64)),/resume-missing/);
+});
+
+linuxTest('A fresh wipe can retry while empty, never with new world remnants',t=>{
+    const v=recoveryFixture(t,timeoutReason,true);
+    assert.equal(v.session().begin(),timeoutReason);
+    const w=recoveryFixture(t,timeoutReason,true);
+    w.fs.writeFileSync(w.map,'partial');
+    assert.throws(w.session().begin,/pending-world-ambiguous/);
 });

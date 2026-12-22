@@ -11,7 +11,7 @@ cd /home/container || exit 1
 if exec 9<. && flock -n -x 9; then
     timeout --kill-after=5s 1050s node /opt/rust-france/controller.js </dev/null &
 else
-    echo 'Rust-France: volume busy or lock unavailable (previous-attempt-pending).' >&2
+    echo 'Rust-France: volume busy or lock unavailable (previous-attempt-pending). Check for another running instance.' >&2
     false &
 fi
 preparation=$!
@@ -49,9 +49,9 @@ wait "$preparation"
 result=$?
 trap - TERM INT
 if [[ $result != 0 ]]; then
-    echo 'Rust-France: preparation stopped. Check the private diagnostic and stop the server in the panel.'
+    echo 'Rust-France: preparation stopped. Waiting for Stop. Report if available: logs/startup/dernier-demarrage.txt'
     trap 'exit 0' TERM INT
-    # Remain stoppable by the operator. Wings/bot restarts encounter the persistent latch.
+    # Wait for Stop without a crash loop. Keep the volume lock until exit.
     while IFS= read -r command; do
         command=$partial$command
         partial=''

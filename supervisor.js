@@ -318,7 +318,11 @@ async function main(command) {
             server.once('error',reject);
             server.listen(healthSocket,resolve);
         });
-        recovery.checkBeforeLaunch(!!fs.lstatSync(kit+'/resumed',{throwIfNoEntry:false}));
+        const resumed=kit+'/resumed';
+        if (fs.lstatSync(resumed,{throwIfNoEntry:false})) {
+            if (regular(resumed,64).size!==64) throw Error('resume-proof-changed');
+            recovery.checkBeforeLaunch(fs.readFileSync(resumed,'utf8'));
+        } else recovery.checkBeforeLaunch();
         const initialWorld=recovery.baseline();
         let repairProof;
         // Drain signals and input queued during synchronous save verification.

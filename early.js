@@ -12,6 +12,7 @@ const controls=[
     'Rust-France | Steam OK |', 'Rust-France | Oxide ',
     '[Rust-France] Starting Docker image', '[Rust-France] SteamCMD',
     '[Rust-France] Oxide', '[Rust-France] Preparation completed',
+    '[Rust-France] Next step', 'Rust-France: preparation stopped', 'Rust-France: preparation blocked',
     // Keep rejecting control strings accepted by monitoring tools for older images.
     'Rust-France: Oxide confirme avant RCON.', '[Rust-France] Initialisation de l’image',
     '[Rust-France] Préparation terminée'

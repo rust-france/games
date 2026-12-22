@@ -123,10 +123,17 @@ function assess(code, output, content) {
         [/permission denied|access denied/i,'access-denied'], [/disk write failure/i,'disk-write']]) {
         if (pattern.test(both)) return {retry:false, reason:name};
     }
+    // A timed-out process is eligible only once the launcher has confirmed exit.
+    if (code === 124) return {retry:true, reason:'steam-timeout'};
     if (/0x486\b|corrupt game files|read failed|missing game files/i.test(both))
         return {retry:true, reason};
-    if (code !== 0 || /error!|failed updating depot|update canceled|result (?!No Error)[^,\n]+, state/i.test(both))
-        return {retry:false, reason:state ? reason : 'steam-command-failed'};
+    const failed = code !== 0 || /error!|failed updating depot|update canceled|result (?!No Error)[^,\n]+, state/i.test(both);
+    // Limit retries to explicit connection failures in this attempt. A recovered
+    // CDN warning on its own must not invalidate an otherwise verified update.
+    const unavailable = /\b(?:no connection|connection (?:timed out|reset|failed)|network (?:unreachable|failure)|download (?:timeout|timed out)|timed out|timeout)\b/i;
+    if (/\bFAILED\s*\((?:No Connection|Timeout|Timed Out)\)/i.test(plainOutput) ||
+        (failed && unavailable.test(both))) return {retry:true, reason:'steam-network'};
+    if (failed) return {retry:false, reason:state ? reason : 'steam-command-failed'};
     // SteamCMD sometimes emits a progress prefix on the previous line separated by CR.
     const lines = plainOutput.split(/[\r\n]/).map(s => s.trim());
     const verdicts = [SUCCESS, CURRENT].filter(s => lines.includes(s));
@@ -164,6 +171,7 @@ async function update(strategy, attempt, verify, emit, log) {
             throw e;
         }
         log({attempt:n, validate, build, reason:result.reason, code:result.code,
+            retry:!result.success && result.retry===true && n<2,
             details:result.details, elapsed_ms:Date.now()-start});
         if (result.success) {
             emit(result.success);
@@ -239,10 +247,18 @@ async function runSteam(root, validate, env) {
             process.removeListener('SIGTERM',stop);
             process.removeListener('SIGINT',stop);
             if (size > MAX_LOG) reject(Error('steam-output-limit'));
-            else if ([124,137].includes(status)) reject(Error('steam-timeout'));
             else if (interrupted) reject(Error('steam-interrupted'));
+            else if (status===137) reject(Error('steam-timeout'));
             else if (signal || status===143) reject(Error('steam-unexpected-stop'));
-            else resolve({code:status, output:Buffer.concat(out).toString() + '\n' + Buffer.concat(err).toString()});
+            else {
+                if (status===124) {
+                    // GNU timeout leads its process group. Never overlap updates
+                    // if a descendant survived the timeout or cannot be checked.
+                    try { process.kill(-child.pid,0); return reject(Error('steam-timeout')); }
+                    catch (e) { if (e.code!=='ESRCH') return reject(Error('steam-timeout')); }
+                }
+                resolve({code:status, output:Buffer.concat(out).toString() + '\n' + Buffer.concat(err).toString()});
+            }
         });
     });
     const content = freshContent(file, before);

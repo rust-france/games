@@ -1,4 +1,4 @@
-# Build and test Rust-France Docker 1.0.2
+# Build and test Rust-France Docker 1.0.3
 
 Use a clean checkout of the source release and Node.js 22 for the offline checks. To build the image, you also need Bash, GNU tools and Docker with BuildKit on a local Linux amd64 engine. Have the parent image pinned in the [Dockerfile](Dockerfile) available locally. These steps do not publish an image.
 
@@ -54,6 +54,6 @@ The Dockerfile verifies the pinned manifest and all 36 read-only package archive
 
 Test the rebuilt image against an isolated copy of the server volume. Build timestamps and package logs can differ across builds. Compare image digests to identify an exact image.
 
-The earlier **1.0.0** image has manifest digest `sha256:0ac3eac4c4f4ebd3d8c36c1e81ee3b2498436115826453484d1de821f08d4409`. A local build of **1.0.2** has its own digest.
+The earlier **1.0.0** image has manifest digest `sha256:0ac3eac4c4f4ebd3d8c36c1e81ee3b2498436115826453484d1de821f08d4409`. A local build of **1.0.3** has its own digest.
 
 The OCI labels describe the image and link to the source repository. Before distributing an image, review the [third-party notices](THIRD_PARTY.md), package visibility and repository permissions in the [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).

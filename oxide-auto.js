@@ -130,6 +130,7 @@ async function install(root,build,policy,log,deps={latest,inspect,delay,commit:o
     const deadline = Date.now()+190000;
     for (let attempt=1; attempt<=3; attempt++) {
         checkStop(log);
+        if (attempt>1) log.progress?.retryOxide(attempt);
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'rust-france-'));
         let committing = false;
         try {
@@ -144,6 +145,7 @@ async function install(root,build,policy,log,deps={latest,inspect,delay,commit:o
             log({phase:'oxide-installing',build,tag:pin.tag});
             checkStop(log);
             // Once publication starts, never turn a failed write into a clean stop.
+            log.beforeCommit?.();
             committing = true;
             deps.commit(root,stage,files);
             const next = path.join(dir,'last-oxide.next-'+randomBytes(16).toString('hex'));

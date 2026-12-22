@@ -56,7 +56,8 @@ const {safeReason} = steam;
 
 const {session,syncDirectory}=require('./recovery');
 
-let reports;
+const report=require('./startup-report');
+let reports, action='review';
 async function main() {
     if (process.getuid() === 0) throw Error('pilot-environment');
     const panels=require('./panel');
@@ -86,8 +87,7 @@ async function main() {
     const resumed=recovery.begin();
     const latch=recovery.latch(), before=recovery.baseline();
     const current = path.join(dir, 'attempt.jsonl');
-    if (fs.existsSync(current)) fs.renameSync(current, path.join(dir,'previous.jsonl'));
-    const fd = fs.openSync(current, 'wx', 0o600);
+    let fd;
     const summary = panel.diagnostic?.(console.log);
     const log = row => {
         fs.writeSync(fd, JSON.stringify({utc:new Date().toISOString(), ...row}) + '\n');
@@ -97,9 +97,17 @@ async function main() {
         if (row.phase==='oxide-installing')
             fs.writeFileSync(control+'/publishing','1',{mode:0o600,flag:'wx'});
         summary?.(row);
+        if (row.phase==='oxide-attempt' || row.retry===true) progress.failure(row);
         reports.record(row);
     };
-    log.history=reports;
+    log.beforeCommit=recovery.seal;
+    log.history={
+        archive:reports.archive,
+        record(row) {
+            if (row.phase==='oxide-request') progress.failure(row);
+            reports.record(row);
+        }
+    };
     log.progress=progress;
     log.signal=stop.signal;
     log.cancelled=()=>{
@@ -108,16 +116,18 @@ async function main() {
         return false;
     };
     try {
+        if (fs.existsSync(current)) fs.renameSync(current, path.join(dir,'previous.jsonl'));
+        fd = fs.openSync(current, 'wx', 0o600);
         if (resumed) {
             log({phase:'resume',reason:resumed});
-            console.log('Rust-France | One-time recovery | world verified | Steam validation');
+            console.log('Rust-France | Previous start recovered | world verified | Steam validation');
         }
         log({phase:'steam', strategy:policy.strategy});
         await prepare(root, policy, process.env, log, console.log, () => {
             // The supervisor runs in a new process. Retain the requirement
             // independently of the mutable volume, in this boot's private tmpfs.
             if (resumed && policy.guard)
-                fs.writeFileSync('/tmp/rf-boot/resumed','1',{mode:0o600,flag:'wx'});
+                fs.writeFileSync('/tmp/rf-boot/resumed',recovery.bootProof(),{mode:0o600,flag:'wx'});
             log({phase:'static-checks-complete'});
             if (!policy.guard) fs.unlinkSync(path.join(dir,'pending'));
             syncDirectory(dir);
@@ -129,21 +139,25 @@ async function main() {
         });
     } catch (e) {
         const reason=safeReason(e)==='steam-interrupted' && !requested() ? 'steam-timeout' : safeReason(e);
-        log({phase:'blocked',reason});
-        try {
-            if (!resumed && recovery.allow(reason,latch,before))
-                console.error('Rust-France | Recovery is possible on the next start after the world check.');
-        } catch { console.error('Rust-France | Automatic recovery could not be confirmed.'); }
+        // A settled failure before installation needs no new cross-boot ticket.
+        // Never unlock another boot, an incomplete publication or a live game.
+        try { if (recovery.releaseBeforeInstall()) action='restart'; }
+        catch { console.error('Rust-France | Automatic recovery could not be confirmed.'); }
+        const blocked={phase:'blocked',reason,action};
+        try { if (fd!==undefined) log(blocked); else reports.record(blocked); }
+        catch { reports.record(blocked); console.error('Rust-France | Private journal incomplete.'); }
         if (requested() && ['steam-interrupted','prelaunch-interrupted'].includes(reason)) return;
         if (reason!==safeReason(e)) throw Error(reason);
         throw e;
     }
-    finally { fs.closeSync(fd); }
+    finally { if (fd!==undefined) fs.closeSync(fd); }
 }
 
 if (require.main === module) main().catch(e => {
-    reports?.record({phase:'blocked',reason:safeReason(e)});
-    console.error('Rust-France: preparation blocked (' + safeReason(e) + ').');
+    const reason=report.reason(safeReason(e));
+    reports?.record({phase:'blocked',reason,action});
+    console.error('Rust-France: preparation blocked (' + reason + ').');
+    console.error('[Rust-France] Next step | '+report.nextStep(action));
     process.exitCode = 1;
 });
 module.exports = {prepare, profile, checkPolicy, safeReason};

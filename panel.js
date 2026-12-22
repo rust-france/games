@@ -210,10 +210,31 @@ function progress(emit, clock=performance, timers=globalThis) {
                 return await run();
             } finally { timers.clearInterval(timer); }
         },
+        failure(raw) {
+            // Share the report's allowlist. Never print raw output, secrets or signed URLs.
+            const row=require('./startup-report').project({utc:new Date().toISOString(),...raw});
+            if (!row?.attempt) return;
+            if (row.phase==='steam-attempt' && raw.retry===true && row.attempt===1) {
+                const why=row.reason==='steam-network' ? 'Connection failed' :
+                    row.reason==='steam-timeout' ? 'Time limit reached' : 'File validation failed';
+                write('SteamCMD | '+why+' | Retrying with validation (2/2)');
+            } else if (row.phase==='oxide-request' && !['complete','redirect','interrupted'].includes(row.stage)) {
+                write(require('./oxide-network').describeRequest(row));
+            } else if (row.phase==='oxide-attempt') {
+                const why=row.reason==='oxide-archive-sha256' ? 'ZIP checksum mismatch' :
+                    row.reason==='oxide-module-mismatch' ? 'Rust and Oxide versions do not match' :
+                    row.reason==='oxide-asset-pending' ? 'Linux archive not available yet' : 'Check failed';
+                write('Oxide | attempt '+row.attempt+'/3 | '+why+
+                    (row.retry ? ' | Retrying in 15 s' : ' | No further attempts this start'));
+            }
+        },
         oxide() {
             write('SteamCMD completed in '+elapsed(steamStart));
             oxideStart=clock.now();
-            write('Oxide | Checking the latest stable release and verifying the archive...');
+            write('Oxide | Checking the latest stable release and verifying the archive... | attempt 1/3');
+        },
+        retryOxide(attempt) {
+            if (attempt===2 || attempt===3) write('Oxide | Checking release and archive | attempt '+attempt+'/3');
         },
         oxideComplete() {
             write('Oxide | Installation and verification completed in '+elapsed(oxideStart));

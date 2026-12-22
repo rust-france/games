@@ -4,7 +4,7 @@
 
 Rust can print `Server startup complete` even when your plugins are missing. Rust-France checks the game update, verifies the Oxide installation and confirms that Oxide actually loads. Open the startup report in Pterodactyl to see which step took the most time, whether a retry worked and which plugin may need attention.
 
-> **[1.0.2](https://github.com/rust-france/games/releases/tag/1.0.2)** · If an Oxide download fails, the startup report shows which host was contacted, where the request stopped and whether a retry worked. Open `logs/startup/dernier-demarrage.txt` in Pterodactyl.
+> **[1.0.3](https://github.com/rust-france/games/releases/tag/1.0.3)** · A timeout during an Oxide download no longer locks you out of the next start. After up to two SteamCMD attempts or three Oxide attempts, check **Next step** in the console. If it says **No file renaming needed**, use **Stop → Offline → Start** in Pterodactyl. [See the recovery checks](#when-preparation-stops).
 
 ## Use the image in Pterodactyl
 
@@ -14,7 +14,7 @@ Start with an isolated copy of an existing installation. Stop Rust cleanly, back
 ghcr.io/rust-france/games:rust
 ```
 
-The [GHCR package](https://github.com/rust-france/games/pkgs/container/games) provides the rolling `:rust` tag and numbered releases. Use `ghcr.io/rust-france/games:1.0.2` to stay on this version.
+The [GHCR package](https://github.com/rust-france/games/pkgs/container/games) provides the rolling `:rust` tag and numbered releases. Use `ghcr.io/rust-france/games:1.0.3` to stay on this version.
 
 Keep your compatible **Startup** command, server identity, port allocations and world settings. Switching images does not initiate a wipe. SteamCMD and Oxide can change installed files, so switching back to a previous image will not restore those files.
 
@@ -38,7 +38,7 @@ Test plugins with native dependencies separately. The runtime excludes npm and l
 
 | Step | What the image checks |
 | --- | --- |
-| **1. Update Rust** | Runs SteamCMD with `validate` from the first attempt and checks the current Steam log, manifest and binaries. A recoverable error such as `0x486` allows one retry before the game starts. The diagnostic records the intermediate error without echoing it to the console. |
+| **1. Update Rust** | Runs SteamCMD with `validate` from the first attempt and checks the current Steam log, manifest and binaries. A recoverable error such as `0x486`, a failed connection or a confirmed timeout allows one retry. The console summarizes the retry without replaying raw Steam output. |
 | **2. Install Oxide** | Verifies the official Linux archive, extracts it separately, checks compatibility with Rust and verifies the installed files. Transient failures allow up to three attempts in total. If verification fails, the game stays stopped. |
 | **3. Confirm Oxide is running** | Looks for the Oxide core, C# extension and expected Rust extension version during this launch. Uses WebRCON if the console evidence is inconclusive. |
 | **4. Check plugins** | Reports compiler errors and compares observed plugin loads with the `.cs` files directly under `oxide/plugins/`. A mismatch alone does not trigger a restart. A server with no plugins can start normally. |
@@ -69,7 +69,7 @@ In Pterodactyl, open **Files → logs → startup**. The report paths stay the s
 
 At startup, the image rotates its history to keep up to **30 days** within a **50 MiB** budget. Older records can expire sooner if space runs low.
 
-### Diagnosing an Oxide download in 1.0.2
+### Diagnosing an Oxide download
 
 The last failed request appears near the top of the report, even after a successful retry. The UTC timeline shows the release API call, the ZIP request and each redirect followed. Each line identifies the attempt, destination host, elapsed time and HTTP status when available.
 
@@ -88,6 +88,18 @@ A timeout only identifies the last observed connection milestone. Some versions 
 - The console shows the image version at startup and the elapsed time every 15 seconds while SteamCMD runs. The timer resets for a retry. The Steam total includes both attempts.
 - The report separates preparation from Rust startup. Steam and Oxide are included in preparation. The total appears once startup is confirmed. These timings exclude the initial Docker image pull.
 - When the first compilation error identifies a recognized source file, the report names it. Open `oxide/logs/` for the full compiler message.
+
+### When preparation stops
+
+Look for **Next step** in the console or at the top of `logs/startup/dernier-demarrage.txt`.
+
+- **No file renaming needed** — Click **Stop**, wait for **Offline**, fix the reported issue if needed, then click **Start**. No SSH access is required. Each start runs a full Steam validation and fresh Oxide checks. A failed download can be retried this way even if the previous start also failed.
+- **Keep .rust-france/ intact** — Stop and review the report before retrying. An interrupted installation, an uncertain shutdown or a changed recovery record may require investigation. Never delete or rename state files to force a start.
+- **Volume busy** — Check for another instance using the same volume. Do not start a second copy.
+
+Each start allows **up to two SteamCMD attempts and three Oxide attempts**, including the initial attempts. Oxide waits 15 seconds between retries. The console identifies the host and network stage when available. A full disk, access denial or an unsafe archive can stop preparation immediately. The image waits for Stop after a failure. It never schedules a restart or starts the game to bypass a failed check.
+
+A valid 1.0.2 recovery record from an Oxide network failure remains usable after a permissions refresh. It still requires the same world, server settings and private marker. If the console shows `previous-attempt-pending-…`, check the suffix in the report. For example, `save-changed` or `map-changed` means the file no longer matches. The image never restores, wipes or edits the world to make it match.
 
 ### If the report shows a warning
 
@@ -113,4 +125,4 @@ These examples come from isolated tests. The online update moved Rust from build
 
 [Build and test locally](BUILD.md) · [Debian source archive](https://github.com/rust-france/games/releases/tag/1.0.0) · [Third-party notices](THIRD_PARTY.md)
 
-The image uses the [ParkerVCP / Pelican Eggs Rust environment](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) and its console wrapper. Rust-France’s original contributions are available under the [MIT License](LICENSE.md). Third-party components retain their own licenses. Versions 1.0.0 through 1.0.2 use the same parent image and Debian package versions.
+The image uses the [ParkerVCP / Pelican Eggs Rust environment](https://github.com/pelican-eggs/yolks/tree/10efc5dc634041daae3665f5f51b312bf0d2fd0c/games/rust) and its console wrapper. Rust-France’s original contributions are available under the [MIT License](LICENSE.md). Third-party components retain their own licenses. Versions 1.0.0 through 1.0.3 use the same parent image and Debian package versions.

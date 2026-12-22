@@ -5,6 +5,7 @@ const fs = require('node:fs');
 // Only a full, verified offline recipe writes an image version. Never trust a
 // panel variable, the writable game volume or a previous report for this value.
 function recipeIdentity(text) {
+    if (text==='1.0.3 debian36-no-npm-no-xml\n') return {image:'1.0.3',recipe:'debian36-no-npm-no-xml'};
     if (text==='1.0.2 debian36-no-npm-no-xml\n') return {image:'1.0.2',recipe:'debian36-no-npm-no-xml'};
     if (text==='1.0.1 debian36-no-npm-no-xml\n') return {image:'1.0.1',recipe:'debian36-no-npm-no-xml'};
     // The first published image predates the semantic version label.
@@ -40,7 +41,7 @@ const codes = new Set((
     'EACCES EPERM ENOSPC ENOENT EIO EROFS EEXIST ELOOP ENOTDIR EISDIR EFBIG EPIPE '+
     'disk-full disk-write access-denied controller-internal-error clean-startup-stop '+
     'steam-build-mismatch steam-build-ambiguous oxide-pin-pending prelaunch-interrupted preparation-timeout '+
-    'steam-content-mismatch steam-command-failed steam-verdict-ambiguous steam-log-type '+
+    'steam-content-mismatch steam-network steam-command-failed steam-verdict-ambiguous steam-log-type '+
     'steam-log-limit steam-log-short-read steam-log-rotated steam-output-limit steam-timeout '+
     'steam-unexpected-stop steam-interrupted steam-spawn steam-strategy-required '+
     'manifest-file manifest-changed manifest-short-read '+
@@ -58,7 +59,8 @@ const codes = new Set((
     'guard-release guard-state-dir guard-state-file guard-state-changed guard-archive-size '+
     'rust-still-running world-save-directory world-save-incomplete world-save-ambiguous world-save-unchanged '+
     'previous-attempt-pending resume-orphan resume-not-consumed resume-missing resume-map-unknown '+
-    'resume-mismatch resume-record release-build '+
+    'resume-mismatch resume-record release-build resume-lock resume-profile resume-proof-changed '+
+    'resume-marker-unsafe resume-marker-changed resume-save-changed resume-map-changed '+
     'resume-world-unsafe resume-world-ambiguous resume-world-changed state-permissions '+
     'pilot-environment framework-unqualified bot-profile-update-disabled release-policy-unqualified '+
     'panel-profile panel-console-marker panel-rcon panel-variable-missing panel-duplicate panel-number '+
@@ -67,6 +69,7 @@ const codes = new Set((
 ).split(' '));
 function reason(value) {
     if (typeof value !== 'string' || value.length > 64) return 'unknown';
+    if (/^previous-attempt-pending-(?:spent|no-ticket|lock|record|marker-unsafe|marker-changed|missing|unsafe|profile|map-unknown|world-unsafe|world-ambiguous|world-changed|save-changed|map-changed|mismatch)$/.test(value)) return value;
     if (codes.has(value) || /^steam-state-0x[a-f0-9]{1,8}$/.test(value) ||
         /^oxide-(?:api-)?http-(?:\d{3}|unknown)$/.test(value) ||
         /^oxide-(?:api-curl|fetch)-(?:\d{1,3}|error|interrupted)(?:-http-\d{3})?$/.test(value) ||
@@ -180,6 +183,8 @@ function project(raw) {
     }
     case 'resume':
     case 'blocked':
+        return {...row, reason:reason(raw.reason),
+            ...(['restart','review'].includes(raw.action) ? {action:raw.action} : {})};
     case 'runtime-blocked':
         return {...row, reason:reason(raw.reason)};
     case 'static-checks-complete':
@@ -198,7 +203,7 @@ function describe(r) {
     case 'begin':
         return 'Before update  |  Rust ' + (r.beforeBuild ?? 'unknown') +
             '  |  Last recorded Oxide version ' + (r.beforeOxide ?? 'unknown');
-    case 'resume': return 'Resuming on the next startup  |  ' + why;
+    case 'resume': return 'Resumed after world verification  |  ' + why;
     case 'steam': return 'SteamCMD verification started';
     case 'steam-attempt': {
         const validate = r.validate == null ? '?' : r.validate ? 'yes' : 'no';
@@ -257,6 +262,12 @@ function duration(ms) {
     const rest = (ms % 60000 / 1000).toFixed(3);
     return (s >= 60 ? Math.floor(s/60) + ' min ' : '') + rest + ' s';
 }
+function nextStep(action) {
+    return action==='restart' ?
+        'Rust did not start. Use Stop in Pterodactyl, then Start once the issue is resolved. No file renaming needed.' :
+        'Use Stop in Pterodactyl. Check the last step before retrying. Keep .rust-france/ intact.';
+}
+
 function overview(rows) {
     const first = phase => rows.find(r=>r.phase===phase);
     const begin = first('begin'), launch = first('runtime-start'), ready = first('runtime-ready');
@@ -268,6 +279,8 @@ function overview(rows) {
         const value = duration(Date.parse(end.utc) - Date.parse(start.utc));
         if (value) times.push(label + '  |  ' + value);
     }
+    const blocked = first('blocked');
+    if (blocked?.action) lines.push('Next step  |  '+nextStep(blocked.action));
     const failed = rows.findLast(row=>row.phase==='oxide-request' &&
         !['complete','redirect','interrupted'].includes(row.stage));
     if (failed) lines.push('Last failed Oxide request  |  '+network.describeRequest(failed));
@@ -408,4 +421,4 @@ function render(id, events) {
     return {text:header + body, incident};
 }
 
-module.exports = {DLLS, project, render, identity, recipeIdentity};
+module.exports = {DLLS, project, render, identity, recipeIdentity, nextStep, reason};
